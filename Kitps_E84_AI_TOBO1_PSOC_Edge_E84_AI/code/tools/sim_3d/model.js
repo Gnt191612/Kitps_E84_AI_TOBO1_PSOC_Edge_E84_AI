@@ -104,6 +104,8 @@ window.Sim3DModel = (function () {
     m.position.z = 0.002; m.receiveShadow = true;
     parent.add(m);
   }
+  // 插头露在插座外面的长度（cm），和 sim_3d.html 的 usbPlug 一致
+  var USB_C_LEN = 1.6, USB_A_LEN = 3.0;
   function usbC(parent, x, y, rot) {
     var g = new T.Group(); g.position.set(x, y, 0.17); g.rotation.z = rot || 0; parent.add(g);
     box(g, 0.9, 0.75, 0.33, METAL, 0, 0, 0);
@@ -152,7 +154,7 @@ window.Sim3DModel = (function () {
     var z = opt.z || 0;
     a.position.set(x, y, z);
     parent.add(a);
-    if (L > 0) {
+    if (L > 0 && !opt.noPin) {
       var m = new T.Mesh(PIN_GEO, GOLD);
       m.scale.z = L;
       m.position.copy(new T.Vector3(dir[0], dir[1], dir[2]).multiplyScalar(L / 2));
@@ -208,7 +210,7 @@ window.Sim3DModel = (function () {
       s.text(0, -3.0, key === 'A' ? 'ESP32-A' : 'ESP32-B', 0.09, '#8fd');
     }, renderer);
     usbC(g, -0.55, H / 2 - 0.36); usbC(g, 0.55, H / 2 - 0.36);
-    reg.pin(g, key + '.USB', 0.55, H / 2 + 0.05, [0, 1, 0], 0.5, 'USB（OTG 口）', { z: 0.17, noBase: true, note: '现在由充电宝从这里供电。烧录或看日志时改插 TTL 口' });
+    reg.pin(g, key + '.USB', 0.55, H / 2 + 0.01, [0, 1, 0], USB_C_LEN, 'USB（OTG 口）', { z: 0.17, noBase: true, noPin: true, note: '现在由充电宝从这里供电。烧录或看日志时改插 TTL 口' });
     chip(g, 1.05, 0.5, 0, 1.8, 0.09, true, 'CH343', renderer);
     button(g, -0.62, 2.28); button(g, 0.78, 2.28);
     box(g, 0.14, 0.12, 0.05, std(0xf4f4f4), -0.25, 1.15, 0.03);
@@ -247,7 +249,7 @@ window.Sim3DModel = (function () {
       for (var i = 0; i < 40; i++) s.rect(-3 + (i * 0.71) % 5.7, -1.7 + (i * 1.37) % 3.2, 0.08, 0.04, '#6b6f75', true);
     }, renderer);
     usbC(g, -W / 2 + 0.45, 0.72, -Math.PI / 2); usbC(g, -W / 2 + 0.45, -0.72, -Math.PI / 2);
-    reg.pin(g, 'E.USB', -W / 2, 0.72, [-0.5, 0, 0.86], 0.5, 'USB（KitProg3 口）', { z: 0.17, noBase: true, note: '两个 USB-C 哪个是 KitProg3 以板上丝印为准。泡沫不要挡住插头' });
+    reg.pin(g, 'E.USB', -W / 2, 0.72, [-1, 0, 0], USB_C_LEN, 'USB（KitProg3 口）', { z: 0.17, noBase: true, noPin: true, note: '两个 USB-C 哪个是 KitProg3 以板上丝印为准。泡沫不要挡住插头' });
     chip(g, 1.25, 1.25, 0, -0.55, 0.12, false, 'PSE846\nGPS2DBZC4A', renderer);
     box(g, 0.9, 1.0, 0.2, METAL, 1.55, -0.45, 0.1);          // Wi-Fi 模组
     box(g, 0.45, 2.3, 0.28, std(0x9c6a3e, 0.55), W / 2 - 0.45, 0.45, 0.14);  // MIPI 连接器
@@ -349,7 +351,7 @@ window.Sim3DModel = (function () {
     fpc(bot, 0.96, -1.89, 0, Math.PI / 2); fpc(bot, 1.63, -3.4, 0, Math.PI / 2);
     button(bot, 3.46, -0.135); button(bot, 3.46, 0.34);
     usbC(bot, 3.42, 0.98, -Math.PI / 2);
-    reg.pin(g, 'H7.USB', 3.87, -0.98, [1, 0, 0], 0.5, 'USB', { z: -0.17, noBase: true, verified: false, note: 'H7 板没有原理图，上电后看电源灯确认这个口能供电' });
+    reg.pin(g, 'H7.USB', 3.87, -0.98, [1, 0, 0], USB_C_LEN, 'USB', { z: -0.17, noBase: true, noPin: true, verified: false, note: 'H7 板没有原理图，上电后看电源灯确认这个口能供电' });
     // 4 针弯排针：焊在芯片面，针尖伸出缺口。丝印两面对不上，本项目接线也不用它
     box(bot, 0.26, 1.02, 0.25, std(0xf2d21b, 0.6), 3.11, -(DBG_Y[0] + DBG_Y[3]) / 2, 0.125);
     DBG_Y.forEach(function (py, k) {
@@ -485,8 +487,11 @@ window.Sim3DModel = (function () {
       s.text(-1, -0.7, title, 0.26, '#9aa3ad', 'center', 0, false);
     }, renderer);
     ports.forEach(function (q) {
-      box(g, 0.4, 1.5, 0.7, BLACK, 7.02, q[1], 0.8, false);
-      reg.pin(g, prefix + '.' + q[0], 7.15, q[1], [1, 0, 0], 0.5, '输出 ' + q[0], { z: 0.8, noBase: true, note: '电流小时部分充电宝会自动断电，上板要试' });
+      // USB-A 母口：金属外壳嵌在侧面，里面一条塑料舌片
+      box(g, 0.5, 1.3, 0.58, METAL, 6.78, q[1], 0.8, false);
+      box(g, 0.04, 1.14, 0.44, BLACK, 7.02, q[1], 0.8, false);
+      box(g, 0.06, 1.0, 0.16, std(0x2a63c8, 0.5), 7.03, q[1], 0.86, false);
+      reg.pin(g, prefix + '.' + q[0], 7.0, q[1], [1, 0, 0], USB_A_LEN, 'USB-A 母口 ' + q[0], { z: 0.8, noBase: true, noPin: true, note: 'USB-A 母口，插充电线的 USB-A 公头。电流小时部分充电宝会自动断电，上板要试' });
     });
     return g;
   }
@@ -625,5 +630,5 @@ window.Sim3DModel = (function () {
     return R;
   }
 
-  return { build: build, H7_PINS_VERIFIED: H7_PINS_VERIFIED, ESP_L: ESP_L, ESP_R: ESP_R };
+  return { USB_C_LEN: USB_C_LEN, USB_A_LEN: USB_A_LEN, build: build, H7_PINS_VERIFIED: H7_PINS_VERIFIED, ESP_L: ESP_L, ESP_R: ESP_R };
 })();

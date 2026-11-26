@@ -547,6 +547,43 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     m.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), end.dir);
     m.castShadow = true; group.add(m);
   }
+  /* 充电线的插头：充电宝一端是 USB-A 公头，开发板一端是 Type-C 公头。舵机电源线一端是 USB-A 公头，另一端是剥开的两根线接端子 */
+  var PLUG_METAL = new T.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.3 });
+  var PLUG_BODY = new T.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6 });
+  var PLUG_GEO = {
+    aMetal: new T.BoxGeometry(1.2, 0.45, 1.2), aBody: new T.BoxGeometry(1.55, 0.75, 1.5), aBoot: new T.CylinderGeometry(0.22, 0.3, 0.3, 12),
+    cMetal: new T.BoxGeometry(0.83, 0.26, 0.6), cBody: new T.BoxGeometry(1.05, 0.5, 0.85), cBoot: new T.CylinderGeometry(0.16, 0.22, 0.15, 12)
+  };
+  // 部件局部 z 轴是“上”：插头宽边平放，和插座的方向一致
+  function plugKind(id) {
+    if (/^(BANK|BANK2|CHG)\./.test(id)) return 'a';
+    if (/^(A|B|E|H7)\.USB$/.test(id)) return 'c';
+    return null;
+  }
+  function addPlug(group, id, kind) {
+    var p = reg.pins[id], q = new T.Quaternion(), pos = new T.Vector3();
+    p.anchor.getWorldQuaternion(q); p.anchor.getWorldPosition(pos);
+    var fwd = p.dir.clone().applyQuaternion(q).normalize(), up = new T.Vector3(0, 0, 1).applyQuaternion(q);
+    if (Math.abs(up.dot(fwd)) > 0.9) up = new T.Vector3(1, 0, 0).applyQuaternion(q);
+    up.sub(fwd.clone().multiplyScalar(up.dot(fwd))).normalize();
+    var side = new T.Vector3().crossVectors(up, fwd);
+    var g = new T.Group(); g.position.copy(pos);
+    g.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(side, up, fwd));
+    var G = PLUG_GEO, m = kind === 'a' ? [G.aMetal, G.aBody, G.aBoot] : [G.cMetal, G.cBody, G.cBoot];
+    // 金属头一半插在插座里；接着是塑料壳和护线套
+    var metalLen = kind === 'a' ? 1.2 : 0.6, bodyLen = kind === 'a' ? 1.5 : 0.85, bootLen = kind === 'a' ? 0.3 : 0.15;
+    var z0 = kind === 'a' ? -0.25 : -0.3;
+    [[m[0], PLUG_METAL, z0 + metalLen / 2], [m[1], PLUG_BODY, z0 + metalLen + bodyLen / 2]].forEach(function (s) {
+      var mesh = new T.Mesh(s[0], s[1]); mesh.position.z = s[2]; mesh.castShadow = true; g.add(mesh);
+    });
+    var boot = new T.Mesh(m[2], PLUG_BODY); boot.rotation.x = Math.PI / 2; boot.position.z = z0 + metalLen + bodyLen + bootLen / 2; g.add(boot);
+    group.add(g);
+  }
+  function addEnd(group, id, end) {
+    var k = plugKind(id);
+    if (k) { addPlug(group, id, k); return; }
+    if (!/^S[RAEB]/.test(id)) addDup(group, end);
+  }
   function buildWire(n) {
     if (!reg.pins[n.a] || !reg.pins[n.b]) return;
     var w = n.wire;
@@ -554,14 +591,14 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       w = n.wire = new T.Group(); w.net = n; scene.add(w);
       n.mat = new T.MeshStandardMaterial({ color: n.color, roughness: 0.55, transparent: true });
     } else {
-      while (w.children.length) { var c = w.children.pop(); if (c.geometry !== DUP_GEO) c.geometry.dispose(); }
+      while (w.children.length) { var c = w.children.pop(); if (c.geometry && c.geometry !== DUP_GEO) c.geometry.dispose(); }
     }
     var a = worldPin(n.a), b = worldPin(n.b);
     var cur = routeCurve(n, a, b);
     var tube = new T.Mesh(new T.TubeGeometry(cur, 72, n.group === 'usb' ? 0.1 : (n.group === 'power' ? 0.085 : 0.055), 6, false), n.mat);
     tube.castShadow = true; tube.userData.net = n; w.add(tube);
-    if (reg.pins[n.a].dir && reg.pins[n.a].tip.parent && !/^S[RAEB]/.test(n.a)) addDup(w, a);
-    if (!/^S[RAEB]/.test(n.b)) addDup(w, b);
+    if (reg.pins[n.a].dir && reg.pins[n.a].tip.parent) addEnd(w, n.a, a);
+    addEnd(w, n.b, b);
   }
   function buildAllWires() {
     computeRouteNodes(); computeRouteSlots();

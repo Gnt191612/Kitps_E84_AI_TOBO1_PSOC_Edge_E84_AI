@@ -5,7 +5,7 @@
  * from/to 的格式是“部件.引脚”。BB.G、BB.V 表示面包板负轨、舵机电源正轨，每次用到时自动分配一个孔。
  */
 window.SIM_NETS = (function () {
-  var C = { tx: '#2f7fe0', rx: '#25a55f', gnd: '#23262b', v33: '#e0453a', v18: '#f0a030', v5: '#d8212a', trig: '#f08020', echo: '#e8c020', sig: '#ef8a1e', srv: '#d82a2a', brown: '#6d3f22', usb: '#b9bdc2' };
+  var C = { tx: '#2f7fe0', rx: '#25a55f', gnd: '#23262b', v33: '#e0453a', v18: '#f0a030', v5: '#d8212a', trig: '#f08020', echo: '#e8c020', sig: '#ef8a1e', srv: '#d82a2a', brown: '#6d3f22', usb: '#2b2d31' };
   var n = [];
   // only：只在这种接法下存在（'pc' = 临时接电脑调试）
   function add(group, title, from, to, color, note, opt) { n.push({ id: 'n' + n.length, group: group, title: title, from: from, to: to, color: color, note: note || '', drvTo: opt && opt.drvTo, drvFrom: opt && opt.drvFrom, only: opt && opt.only }); }
