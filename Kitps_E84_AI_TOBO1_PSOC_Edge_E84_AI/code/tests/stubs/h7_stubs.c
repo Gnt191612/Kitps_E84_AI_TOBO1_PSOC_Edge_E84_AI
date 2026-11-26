@@ -21,6 +21,11 @@ TIM_HandleTypeDef htim2 = { &stub_TIM2, 0 }, htim3 = { &stub_TIM3, 0 }, htim6;
 UART_HandleTypeDef huart1, huart2, huart3, huart4;
 uint32_t stub_tick = 1;
 void stub_set_compare(TIM_HandleTypeDef *h, uint32_t ch, uint32_t v) { (void)h; (void)ch; (void)v; }
+/* 模拟的 PCA9685（stubs/pca9685_fake.c）输出到这里 */
+uint32_t stub_pca_us[16];
+int      stub_pca_fail;
+void stub_pca_output(int ch, uint32_t us) { if (ch >= 0 && ch < 16) stub_pca_us[ch] = us; }
+int  stub_pca_bus_ok(void) { return !stub_pca_fail; }
 void Error_Handler(void) { fprintf(stderr, "Error_Handler called\n"); abort(); }
 
 /* ---- 记录 ---- */

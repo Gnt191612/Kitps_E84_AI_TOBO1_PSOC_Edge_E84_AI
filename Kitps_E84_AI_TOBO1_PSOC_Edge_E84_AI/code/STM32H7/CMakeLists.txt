@@ -63,6 +63,9 @@ list(APPEND SRC
     ${CMAKE_SOURCE_DIR}/Drivers/gpio.c
     ${CMAKE_SOURCE_DIR}/Drivers/uart.c
     ${CMAKE_SOURCE_DIR}/Drivers/timer.c
+    ${CMAKE_SOURCE_DIR}/Drivers/servo_out.c
+    ${CMAKE_SOURCE_DIR}/Drivers/pca9685.c
+    ${CMAKE_SOURCE_DIR}/Drivers/pca9685_bus.c
 )
 # CAN 驱动（未启用 FDCAN HAL，先注释；如需启用请添加 stm32h7xx_hal_fdcan.c）
 # list(APPEND SRC ${CMAKE_SOURCE_DIR}/Drivers/can.c)
@@ -77,6 +80,8 @@ list(APPEND SRC
     ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_uart.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_tim.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_tim_ex.c
+    ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_i2c.c
+    ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_i2c_ex.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_dma.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_dma_ex.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_pwr.c

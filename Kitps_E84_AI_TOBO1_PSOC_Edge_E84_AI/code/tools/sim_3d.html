@@ -393,20 +393,20 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 
   /* ---------- 线束走线：同方向的线走同一条路，贴在一起 ---------- */
   // 走线是一棵树，根在面包板左上角。每根线沿树走，每一段里各占一个位置，所以不会乱穿
-  var ROUTE_PARENT = { A: 'J', EU: 'E', E: 'J', R: 'K1', PSU: 'K1', K1: 'J', H7: 'K2', TTL: 'K2', HUB: 'K2', K2: 'J', BB: 'J', J2: 'J', B: 'J2', DRV: 'J2' };
+  var ROUTE_PARENT = { A: 'J', EU: 'E', E: 'J', R: 'K1', K1: 'J', H7: 'K2', TTL: 'K2', HUB: 'K2', K2: 'J', BB: 'J', J2: 'J', B: 'J2', PCA: 'J2' };
   var ROUTE_ALIAS = { SAP: 'A', SAT: 'A', SBP: 'B', SBT: 'B', SEP: 'EU', SET: 'EU', E: 'EU', SR: 'R', LS: 'BB' };
   var routeNodes = {}, routeSlots = {};
   function towards(p, q, d) { var v = new T.Vector3(q.x - p.x, q.y - p.y, 0).normalize().multiplyScalar(d); return new T.Vector3(p.x + v.x, p.y + v.y, 0.6); }
   function computeRouteNodes() {
     var n = routeNodes = {
       J: new T.Vector3(-3.5, -3.4, 0.6), J2: new T.Vector3(7.5, -3.4, 0.6), H7: new T.Vector3(-4.6, -13.6, 0.7), BB: new T.Vector3(-3, -6.4, 0.7),
-      K1: new T.Vector3(-2.6, 7.5, 0.6), K2: new T.Vector3(-5.2, -9, 0.6), TTL: new T.Vector3(-8.5, -8.5, 0.6), HUB: new T.Vector3(-5.8, -17, 0.7), DRV: new T.Vector3(9.3, -8.4, 0.7), PSU: new T.Vector3(-8.2, 12.5, 0.6)
+      K1: new T.Vector3(-2.6, 7.5, 0.6), K2: new T.Vector3(-5.2, -9, 0.6), TTL: new T.Vector3(-8.5, -8.5, 0.6), HUB: new T.Vector3(-5.8, -17, 0.7), PCA: new T.Vector3(9.3, -8.4, 0.7)
     };
     n.A = towards(CFG.a, n.J, 5); n.B = towards(CFG.b, n.J2, 5); n.R = towards(CFG.r, n.J, 4.5); n.E = towards(CFG.e, n.J, 3.6);
     var eTop = Math.max(0, CFG.e.z - M.gimE.camRise);
     n.EU = new T.Vector3(n.E.x, n.E.y, Math.max(1.5, eTop * 0.75));
   }
-  function routeCluster(id) { var p = id.split('.')[0]; return ROUTE_ALIAS[p] || p; }
+  function routeCluster(id) { if (id === 'BANK2.E') return 'PCA'; var p = id.split('.')[0]; return ROUTE_ALIAS[p] || p; }
   function routeChain(c) { var out = [c]; while (ROUTE_PARENT[c]) { c = ROUTE_PARENT[c]; out.push(c); } return out; }
   // 两个部件之间经过哪些节点；不在树上的（舵机充电头）返回 null
   function routePath(u, v) {
@@ -531,7 +531,6 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   // 切换舵机供电方式：电源线和舵机插头改接，分配板出现或消失
   function applyPowerPath(path) {
     powerPath = path;
-    M.parts.DRV.visible = path === 'drv';
     window.SIM_NETS.forEach(function (n) {
       if (n.drvTo) n.b = path === 'drv' ? n.drvTo : n.bBB;
       if (n.drvFrom) n.a = path === 'drv' ? n.drvFrom : n.aBB;
@@ -571,7 +570,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   }
   function pick() {
     // 隐藏的部件不能被点到（射线检测不看可见性）
-    var list = reg.hits.filter(function (h) { return powerPath === 'drv' || !/^DRV\./.test(h.userData.pinId || ''); });
+    var list = reg.hits.filter(function (h) { var id = h.userData.pinId || ''; return !/^(TTL|HUB)\./.test(id); });
     if (showWires) window.SIM_NETS.forEach(function (n) { if (n.wire && n.wire.visible) list.push(n.wire.children[0]); });
     return list;
   }
@@ -594,7 +593,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     });
   }
   function pinName(id) {
-    var P = { H7: 'H7', A: 'ESP32-A', B: 'ESP32-B', E: '84E', R: '雷达', LS: '电平转换', BB: '面包板', TTL: 'USB-TTL', PSU: '舵机电源', DRV: '分配板', HUB: 'USB 电源', CHG: '舵机充电头' };
+    var P = { H7: 'H7', A: 'ESP32-A', B: 'ESP32-B', E: '84E', R: '雷达', LS: '电平转换', BB: '面包板', TTL: 'USB-TTL', PCA: '舵机驱动板', HUB: 'USB 电源', CHG: '舵机充电宝', BANK: 'ESP32 充电宝', BANK2: 'H7/84E 充电宝' };
     var p = reg.pins[id], k = id.split('.')[0];
     return (P[k] ? P[k] + ' ' : '') + (p ? p.label : id);
   }
@@ -779,8 +778,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     { el: mkLabel('装置'), obj: M.gimE.pan, off: [0, 0, 22], farOnly: true },
     { el: mkLabel('ESP32-A'), obj: M.gimA.pan, off: [0, 0, 11] }, { el: mkLabel('ESP32-B'), obj: M.gimB.pan, off: [0, 0, 11] },
     { el: mkLabel('84E + OV7675'), obj: M.gimE.pan, off: [0, 0, 11] }, { el: mkLabel('HC-SR04 雷达'), obj: M.gimR.pan, off: [0, 0, 5] },
-    { el: mkLabel('STM32H743（LXB743ZI-P1）'), obj: M.parts.H7, off: [0, 3.8, 1.2] }, { el: mkLabel('面包板'), obj: M.parts.BB, off: [3, 3, 0.5] }, { el: mkLabel('舵机电源分配板'), obj: M.parts.DRV, off: [0, 2.6, 1.2], onlyVisible: true }, { el: mkLabel('开发板 USB 电源'), obj: M.parts.HUB, off: [0, 0, 2] }, { el: mkLabel('舵机充电头'), obj: M.parts.CHG, off: [0, 0, 2] },
-    { el: mkLabel('USB-TTL'), obj: M.parts.TTL, off: [0, 1.6, 1] }, { el: mkLabel('USB 升压板'), obj: M.parts.PSU, off: [0, 0, 2.5] }
+    { el: mkLabel('STM32H743（LXB743ZI-P1）'), obj: M.parts.H7, off: [0, 3.8, 1.2] }, { el: mkLabel('面包板'), obj: M.parts.BB, off: [3, 3, 0.5] }, { el: mkLabel('PCA9685 舵机驱动板'), obj: M.parts.PCA, off: [0, 2, 1.2] }, { el: mkLabel('电脑（看日志）'), obj: M.parts.HUB, off: [0, 0, 2], onlyVisible: true }, { el: mkLabel('舵机充电宝'), obj: M.parts.CHG, off: [0, 0, 2] }, { el: mkLabel('ESP32 充电宝'), obj: M.parts.BANK, off: [0, 0, 3] }, { el: mkLabel('H7/84E 充电宝'), obj: M.parts.BANK2, off: [0, 0, 3] },
+    { el: mkLabel('USB-TTL'), obj: M.parts.TTL, off: [0, 1.6, 1], onlyVisible: true }
   ];
   var endA = mkLabel('', 'end'), endB = mkLabel('', 'end'); endA.style.display = endB.style.display = 'none';
   var v3 = new T.Vector3();
@@ -1227,7 +1226,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       if (ri < 3) { var c2 = row.insertCell(); c2.textContent = '仰角 ' + ps.tilt[ri].toFixed(0) + '°'; }
     });
   }
-  var COMMON_FAULTS = ['H7→84E 命令（3.3 V 侧）', '84E→H7 结果（3.3 V 侧）', 'H7→ESP32-A 命令', 'ESP32-A→H7 结果', 'H7→ESP32-B 命令', 'ESP32-B→H7 结果', '雷达回波（分压后）', '雷达水平舵机 信号', 'ESP32-A 水平舵机 信号', '舵机电源正极'];
+  var COMMON_FAULTS = ['H7→84E 命令（3.3 V 侧）', '84E→H7 结果（3.3 V 侧）', 'H7→ESP32-A 命令', 'ESP32-A→H7 结果', 'H7→ESP32-B 命令', 'ESP32-B→H7 结果', '雷达回波（分压后）', '雷达水平舵机 信号', '驱动板 SDA', 'ESP32-A 水平舵机 信号', '舵机电源正极'];
   function renderLiveFaults() {
     var box = $('liveFaults'); box.textContent = '';
     COMMON_FAULTS.forEach(function (title) {
@@ -1263,7 +1262,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   }
   function renderLivePower() {
     var box = $('livePower'); box.textContent = '';
-    Object.keys(W3D.POWER_PATHS).forEach(function (k) {
+    // 面包板供电只在 power_report.js 里做对比，界面只显示方案
+    ['drv'].forEach(function (k) {
       var b = document.createElement('button'); b.textContent = W3D.POWER_PATHS[k].label; b.classList.toggle('on', k === powerPath);
       b.onclick = function () { applyPowerPath(k); renderLivePower(); }; box.appendChild(b);
     });
@@ -1470,7 +1470,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     requestAnimationFrame(frame);
   }
 
-  M.parts.DRV.visible = powerPath === 'drv';
+  M.parts.TTL.visible = M.parts.HUB.visible = false;   // 整机不接电脑
   resetState(); applyLayout(); buildAllWires(); applyFilter(); renderGroups(); renderNets(); renderSel(); buildCfg(); renderRun();
   setView('device', true);
   if (missing.length) console.error('连线表引用了不存在的引脚：', missing);

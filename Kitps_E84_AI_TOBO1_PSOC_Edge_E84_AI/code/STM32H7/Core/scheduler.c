@@ -35,6 +35,7 @@
 #include "data_exchange.h"
 #include "servo.h"
 #include "gimbal.h"
+#include "servo_out.h"
 #include "config_mount.h"
 #include "exp_config.h"
 #include "exp_log.h"
@@ -499,6 +500,7 @@ void Scheduler_Run(void)
     Console_Poll();               /* 调试串口 STOP/START/STATUS 命令 */
     Protocol_ProcessIncoming();
     Gimbal_Update();
+    ServoOut_Poll();              /* 驱动板写失败重试、掉电后重新初始化 */
 
     if (g_shutdownRequested) {
         Shutdown_Update();

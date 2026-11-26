@@ -28,13 +28,8 @@ EXPECT = {
     "PC6": ("BB.DIV_OUT", "PC6"),
     "PC10": ("TTL.RXD", "PC10 (UART4_TX)"),
     "PC11": ("TTL.TXD", "PC11 (UART4_RX)"),
-    "PA0": ("SR.S", "PA0 (TIM2_CH1"),
-    "PA1": ("SAP.S", "PA1 (TIM2_CH2"),
-    "PA2": ("SAT.S", "PA2 (TIM2_CH3"),
-    "PA3": ("SBP.S", "PA3 (TIM2_CH4"),
-    "PC7": ("SBT.S", "PC7 (TIM3_CH2"),
-    "PB0": ("SEP.S", "PB0 (TIM3_CH3"),
-    "PB1": ("SET.S", "PB1 (TIM3_CH4"),
+    "PB8": ("PCA.SCL", "PB8 (I2C1_SCL)"),
+    "PB9": ("PCA.SDA", "PB9 (I2C1_SDA)"),
 }
 
 pairs = re.findall(r"add\('\w+', '[^']*', '([\w.]+)', '([\w.]+)'", nets)
@@ -47,11 +42,16 @@ for pin, (other, key) in EXPECT.items():
         errors.append("nets.js 缺少连接 H7.%s - %s" % (pin, other))
     if key not in wiring:
         errors.append("WIRING.md 里找不到 “%s”" % key)
-for key in ("DRV.VIN", "DRV.GIN", "DRV.GND", "DRV.S_"):
+for key in ("PCA.VP", "PCA.VN", "PCA.GND", "PCA.VCC"):
     if key not in nets:
-        errors.append("nets.js 没有电源分配板的连接 %s" % key)
+        errors.append("nets.js 没有舵机驱动板的连接 %s" % key)
+# 舵机通道号要和 servo_out.h 一致
+order = re.findall(r"\['(S\w+)', '[^']*', (\d)\]", nets)
+want = [("SR", "0"), ("SAP", "1"), ("SAT", "2"), ("SBP", "3"), ("SBT", "4"), ("SEP", "5"), ("SET", "6")]
+if order != want:
+    errors.append("nets.js 的舵机通道顺序和 servo_out.h 不一致：%s" % order)
 for key, why in (("P9_3", "J5 接收"), ("P9_2", "J5 发送"), ("VDD_1V8", "J5 第 1 针"),
-                 ("分配板 VIN", "舵机电源输入"), ("分配板 GND", "舵机信号共地"), ("TXS0102", "电平转换模块")):
+                 ("驱动板 V+", "舵机电源输入"), ("PCA9685", "舵机驱动板"), ("TXS0102", "电平转换模块")):
     if key not in wiring:
         errors.append("WIRING.md 没有写明 %s（%s）" % (key, why))
 

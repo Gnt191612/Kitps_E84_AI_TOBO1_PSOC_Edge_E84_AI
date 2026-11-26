@@ -1,11 +1,11 @@
 /**
  * @file    servo.c
  * @brief   舵机驱动实现
- *          使用 TIM2_CH1 (PA0) 输出 50Hz PWM 控制舵机角度
+ *          脉宽经 servo_out 输出（PCA9685 通道 0）
  */
 
 #include "servo.h"
-#include "tim.h"
+#include "servo_out.h"
 #include <math.h>
 
 /*----------------------------------------------------------------------------
@@ -40,8 +40,8 @@ void Servo_Init(void)
     /* 先装载安全的中位脉宽，再使能输出，避免上电瞬间输出旧 CCR。 */
     s_current_angle = SERVO_ANGLE_CENTER;
     uint32_t ccr = AngleToCCR(s_current_angle);
-    __HAL_TIM_SET_COMPARE(SERVO_TIM_HANDLE, SERVO_TIM_CHANNEL, ccr);
-    HAL_TIM_PWM_Start(SERVO_TIM_HANDLE, SERVO_TIM_CHANNEL);
+    ServoOut_Init();
+    ServoOut_SetPulseUs(SERVO_OUT_RADAR, ccr);
 
     s_initialized = 1;
 }
@@ -57,7 +57,7 @@ void Servo_SetAngle(float angle)
     if (angle > SERVO_ANGLE_MAX) angle = SERVO_ANGLE_MAX;
 
     uint32_t ccr = AngleToCCR(angle);
-    __HAL_TIM_SET_COMPARE(SERVO_TIM_HANDLE, SERVO_TIM_CHANNEL, ccr);
+    ServoOut_SetPulseUs(SERVO_OUT_RADAR, ccr);
     s_current_angle = angle;
 }
 

@@ -208,7 +208,7 @@ window.Sim3DModel = (function () {
       s.text(0, -3.0, key === 'A' ? 'ESP32-A' : 'ESP32-B', 0.09, '#8fd');
     }, renderer);
     usbC(g, -0.55, H / 2 - 0.36); usbC(g, 0.55, H / 2 - 0.36);
-    reg.pin(g, key + '.USB', -0.55, H / 2 + 0.05, [0, 1, 0], 0.5, 'USB（TTL 口）', { z: 0.17, noBase: true, note: '供电、下载和日志' });
+    reg.pin(g, key + '.USB', 0.55, H / 2 + 0.05, [0, 1, 0], 0.5, 'USB（OTG 口）', { z: 0.17, noBase: true, note: '现在由充电宝从这里供电。烧录或看日志时改插 TTL 口' });
     chip(g, 1.05, 0.5, 0, 1.8, 0.09, true, 'CH343', renderer);
     button(g, -0.62, 2.28); button(g, 0.78, 2.28);
     box(g, 0.14, 0.12, 0.05, std(0xf4f4f4), -0.25, 1.15, 0.03);
@@ -460,24 +460,6 @@ window.Sim3DModel = (function () {
     return g;
   }
 
-  // 雷达旁的蓝色 USB 升压板（作品提交材料/概图.jpg）。外形按照片估计，型号和规格未知
-  function psu(parent, reg, renderer) {
-    var g = new T.Group(); parent.add(g);
-    pcb(g, 5.2, 1.7, '#1d5fb0', function (s) {
-      s.text(0.5, -0.62, '舵机电源 · 规格待实测', 0.11, '#fff');
-      s.text(2.05, 0.55, 'OUT', 0.09, '#fff');
-    }, renderer);
-    box(g, 1.3, 1.25, 0.45, METAL, -3.1, 0, 0.1);      // USB-A 插头
-    reg.pin(g, 'PSU.USB', -3.8, 0, [-1, 0, 0], 0.4, 'USB 输入', { z: 0.1, noBase: true, note: '插独立充电头，不接电脑' });
-    box(g, 1.5, 0.85, 0.5, BLACK, 0.2, 0.15, 0.25);    // 数码管
-    [-0.45, 0, 0.45].forEach(function (x) { box(g, 0.34, 0.6, 0.02, std(0xd93a2b, 0.4), 0.2 + x, 0.15, 0.51, false); });
-    box(g, 0.5, 0.5, 0.25, std(0x2e7bd1, 0.5), -1.4, 0.2, 0.125);   // 调压电位器
-    [['P', 0.2, '电源 +'], ['N', -0.2, '电源 −']].forEach(function (q) {
-      reg.pin(g, 'PSU.' + q[0], 2.2, q[1], [0, 0, 1], 0.6, q[2], { note: '雷达旁的蓝色 USB 升压板。先调到 5.0~5.2 V 再接舵机，要求 ≥3 A，不达标就换 5 V 5 A 适配器' });
-    });
-    return g;
-  }
-
   // USB 电源：开发板共用一个，舵机单独一个充电头，舵机启动电流不影响开发板。外形示意
   function usbSource(parent, reg, renderer, prefix, title, ports, note) {
     var g = new T.Group(); parent.add(g);
@@ -493,32 +475,58 @@ window.Sim3DModel = (function () {
     return g;
   }
 
-  // 自制舵机电源分配板：洞洞板加 7 组 3 针排针，舵机插头插这里。见 WIRING.md 第 7 节
-  var SERVO_KEYS = ['SR', 'SAP', 'SAT', 'SBP', 'SBT', 'SEP', 'SET'];
-  function driverBoard(parent, reg, renderer) {
+  // 给开发板供电的充电宝。外形示意；按两只、每只两口画，实际数量、型号和容量未知
+  function powerBank(parent, reg, renderer, prefix, title, ports) {
     var g = new T.Group(); parent.add(g);
-    var W = 5.6, H = 3.4, P = 0.3;
-    pcb(g, W, H, '#20262c', function (s) {
-      s.text(0, 1.45, '舵机电源分配板', 0.14, '#ffd54f', 'center', 0, true);
-      SERVO_KEYS.forEach(function (k, i) {
-        var x = -1.0 + i * P * 1.0;
-        s.text(x, 0.95, k, 0.075, '#eee', 'center', Math.PI / 2);
-      });
-      s.text(-1.5, 0.5, 'S', 0.11, '#ffcc80'); s.text(-1.5, 0.15, 'V', 0.11, '#ff8a80'); s.text(-1.5, -0.2, 'G', 0.11, '#ddd');
-      s.text(-2.2, -1.25, 'VIN  GND', 0.1, '#fff');
+    box(g, 14, 7, 1.6, std(0x23272d, 0.55), 0, 0, 0.8);
+    var top = new T.Group(); top.position.z = 1.61; g.add(top);
+    pcb(top, 13.4, 6.4, '#2b3038', function (s) {
+      s.text(-1, 0.5, '充电宝', 0.42, '#e8e8e4', 'center', 0, true);
+      s.text(-1, -0.7, title, 0.26, '#9aa3ad', 'center', 0, false);
     }, renderer);
-    SERVO_KEYS.forEach(function (k, i) {
-      var x = -1.0 + i * P * 1.0;
-      reg.pin(g, 'DRV.S_' + k, x, 0.5, [0, 0, 1], 0.6, k + ' 信号', { note: '舵机橙线插这里，各 S 针互不相连，用杜邦线接到 H7' });
-      reg.pin(g, 'DRV.V_' + k, x, 0.15, [0, 0, 1], 0.6, k + ' 电源', { note: 'V 排连成一条，接 VIN' });
-      reg.pin(g, 'DRV.G_' + k, x, -0.2, [0, 0, 1], 0.6, k + ' 地');
+    ports.forEach(function (q) {
+      box(g, 0.4, 1.5, 0.7, BLACK, 7.02, q[1], 0.8, false);
+      reg.pin(g, prefix + '.' + q[0], 7.15, q[1], [1, 0, 0], 0.5, '输出 ' + q[0], { z: 0.8, noBase: true, note: '电流小时部分充电宝会自动断电，上板要试' });
     });
-    // 输入接线端子和 1000 µF 电容
-    box(g, 1.5, 0.75, 0.75, std(0x2d7d46, 0.5), -2.0, -0.85, 0.38);
-    reg.pin(g, 'DRV.VIN', -2.35, -0.85, [0, 0, 1], 0.1, '电源输入 +', { z: 0.8, noBase: true, note: '接电源，要用粗线' });
-    reg.pin(g, 'DRV.GIN', -1.65, -0.85, [0, 0, 1], 0.1, '电源输入 −', { z: 0.8, noBase: true });
-    cyl(g, 0.45, 1.0, std(0x15171a, 0.4), 1.9, -0.9, 0.5, 18);
-    reg.pin(g, 'DRV.GND', 0.6, -1.1, [0, 0, 1], 0.6, '信号地', { note: '接 H7 的地，舵机信号才有参考' });
+    return g;
+  }
+
+  // PCA9685 16 路舵机驱动板（泽杰 PCA9685A 蓝板）。外形按商品图估计：
+  // 16 组 3 针排针（PWM/V+/GND）沿长边排成 4 组，两端各有一排 6 针（GND OE SCL SDA VCC V+），一头有绿色 V+ 端子和 1000 µF 电容
+  function pcaBoard(parent, reg, renderer) {
+    var g = new T.Group(); parent.add(g);
+    var W = 6.2, H = 2.5, P = 0.254;
+    var colX = function (i) { return -1.95 + i * P + Math.floor(i / 4) * P; };
+    var side = ['GND', 'OE', 'SCL', 'SDA', 'VCC', 'V+'];
+    pcb(g, W, H, '#1e5fb4', function (s) {
+      s.text(0.2, 1.0, 'PCA9685  16 x 12-bit PWM', 0.12, '#fff', 'center', 0, true);
+      for (var i = 0; i < 16; i++) s.text(colX(i), 0.62, String(i), 0.075, '#fff', 'center');
+      s.text(-2.35, 0.25, 'PWM', 0.07, '#fff', 'right'); s.text(-2.35, 0, 'V+', 0.07, '#fff', 'right'); s.text(-2.35, -0.25, 'GND', 0.07, '#fff', 'right');
+      side.forEach(function (n, i) { s.text(-2.75, 0.64 - i * P, n, 0.065, '#fff', 'right'); });
+      s.text(2.0, -1.0, 'V+  GND', 0.08, '#fff', 'center');
+    }, renderer);
+    var hdr = [std(0xe8c22a, 0.5), std(0xd23a2e, 0.5), std(0x1b1c1f, 0.5)];
+    for (var i = 0; i < 16; i++) {
+      [0.25, 0, -0.25].forEach(function (y, r) {
+        box(g, 0.24, 0.24, 0.25, hdr[r], colX(i), y, 0.125, false);
+        if (i < 7) {
+          var id = ['S', 'V', 'G'][r] + i;
+          reg.pin(g, 'PCA.' + id, colX(i), y, [0, 0, 1], 0.6, '通道 ' + i + ' ' + ['PWM', 'V+', 'GND'][r],
+            { note: r === 0 ? '舵机插头黄线（信号）插这一排' : (r === 1 ? '红线。这一排都接 V+ 端子' : '棕线。这一排都接 GND') });
+        }
+      });
+    }
+    // 端头 6 针：H7 接这一排的 GND、SCL、SDA、VCC；OE 不接（板上下拉，输出常开）；这一排的 V+ 不接
+    var sideIds = ['GND', 'OE', 'SCL', 'SDA', 'VCC', 'VH'];
+    side.forEach(function (n, i) {
+      reg.pin(g, 'PCA.' + sideIds[i], -2.95, 0.64 - i * P, [-1, 0, 0.3], 0.55, n,
+        { note: n === 'OE' ? '不接：板上下拉，输出常开' : (n === 'V+' ? '不接：舵机电源走绿色端子' : (n === 'VCC' ? '接 H7 的 3.3 V，只给芯片供电' : '')) });
+    });
+    chip(g, 0.9, 0.5, 0.6, -0.75, 0.1, true, 'PCA9685', renderer);
+    box(g, 0.9, 0.75, 0.75, std(0x2d9a4e, 0.5), 2.0, -0.6, 0.38);   // V+ 端子
+    reg.pin(g, 'PCA.VP', 1.78, -0.6, [0, 0, 1], 0.1, 'V+ 端子 +', { z: 0.8, noBase: true, note: '舵机电源 5 V 正极。电容标 10 V，不能接高于 6 V 的电' });
+    reg.pin(g, 'PCA.VN', 2.22, -0.6, [0, 0, 1], 0.1, 'V+ 端子 −', { z: 0.8, noBase: true, note: '舵机电源负极' });
+    cyl(g, 0.4, 0.9, std(0x15171a, 0.4), -1.9, -0.75, 0.45, 18);       // 1000 µF
     return g;
   }
 
@@ -585,10 +593,11 @@ window.Sim3DModel = (function () {
     var h = h7(scene, reg, renderer); h.position.set(0, -17, 3.5); R.parts.H7 = h;
     var ttl = usbTtl(scene, reg, renderer); ttl.position.set(-12, -11, 0.3); R.parts.TTL = ttl;
     // 按照片放在雷达旁边，USB 插头朝外
-    var ps = psu(scene, reg, renderer); ps.position.set(-10.5, 16, 0.3); R.parts.PSU = ps;
-    var drv = driverBoard(scene, reg, renderer); drv.position.set(11, -11, 0.3); R.parts.DRV = drv;
-    var hub = usbSource(scene, reg, renderer, 'HUB', '电脑 / 多口 USB 电源', ['H7', 'A', 'B', 'E', 'TTL'], '开发板供电，每口电流待实测'); hub.position.set(-7, -19.5, 0); R.parts.HUB = hub;
-    var chg = usbSource(scene, reg, renderer, 'CHG', '舵机专用充电头', ['USB'], '≥5 V 3 A，不和开发板共用'); chg.position.set(-15, 10, 0); chg.rotation.z = Math.PI / 2; R.parts.CHG = chg;
+    var pca = pcaBoard(scene, reg, renderer); pca.position.set(11, -11, 0.3); R.parts.PCA = pca;
+    var hub = usbSource(scene, reg, renderer, 'HUB', '电脑（看日志）', ['TTL'], '只给 USB-TTL 用，看日志和发命令'); hub.position.set(-7, -19.5, 0); R.parts.HUB = hub;
+    var bank = powerBank(scene, reg, renderer, 'BANK', 'ESP32 供电', [['A', 1.5], ['B', -1.5]]); bank.position.set(10, 10, 0); bank.rotation.z = -Math.PI / 2; R.parts.BANK = bank;
+    var bank2 = powerBank(scene, reg, renderer, 'BANK2', 'H7 / 84E 供电', [['H7', -1.5], ['E', 1.5]]); bank2.position.set(14.5, -21, -0.5); bank2.rotation.z = Math.PI; R.parts.BANK2 = bank2;
+    var chg = powerBank(scene, reg, renderer, 'CHG', '舵机专用', [['S', 0]]); chg.position.set(27, -12, -0.5); chg.rotation.z = Math.PI; R.parts.CHG = chg;
 
     // ESP32-A / B
     // 板子下半段粘在泡沫上，摄像头那头朝下；排针朝后，所以板背后的泡沫要收窄

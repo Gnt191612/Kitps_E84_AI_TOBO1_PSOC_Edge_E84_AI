@@ -50,7 +50,7 @@
   };
   // 舵机电源经过的路径。电阻是经验估计（面包板触点和杜邦线），未实测
   var POWER_PATHS = {
-    drv: { label: '电源分配板（方案）', ohm: 0.06, ratedA: 5, why: '舵机电流走分配板和粗电源线，信号从 S 针接到 H7（WIRING.md 第 7 节）' },
+    drv: { label: 'PCA9685 驱动板（方案）', ohm: 0.15, ratedA: 5, why: '舵机电流从充电宝经 USB 转端子线进驱动板 V+，信号由驱动板产生（WIRING.md 第 7 节）。USB 线细，电阻按 0.15 Ω 估' },
     bb: { label: '面包板（对比，不采用）', ohm: 0.5, ratedA: 1.0, why: '舵机电流走面包板电源轨和杜邦线，只用来对比' }
   };
   // 外观：靠墙设备占的深度（cm）和门的位置。场景路线不能穿过它们，test_live_sim.js 会检查
@@ -95,10 +95,11 @@
       if (/^A\./.test(f)) return { flags: ['espTx0', 'espRx0'], text: 'ESP32-A 断电，两个方向都不通' + '。它做主板时目标会改派给另一块空闲板' };
       if (/^B\./.test(f)) return { flags: ['espTx1', 'espRx1'], text: 'ESP32-B 断电，两个方向都不通' + '。它做主板时目标会改派给另一块空闲板' };
       if (/^E\./.test(f)) return { flags: ['e84Tx', 'e84Rx'], text: '84E 断电，H7 会报 84E 超时，目标一直无法确认' };
-      if (/^PSU\./.test(f)) return { flags: ['servoPower'], text: '舵机电源断开，全部舵机停在当前角度' };
+      if (/^CHG\./.test(f)) return { flags: ['servoPower'], text: '舵机电源断开，全部舵机停在当前角度' };
       if (/^H7\./.test(f)) return { flags: [], text: 'H7 断电，整机停止。仿真里 H7 固件不会因此停下，这个后果没有建模' };
       return { flags: [], text: '只影响调试串口，日志看不到了，系统行为不变' };
     }
+    if (n.group === 'i2c') return { flags: ['servoBus'], text: '驱动板收不到命令，7 只舵机停在最后的角度，固件以为它们转到位了。H7 每秒报一次 I2C 错误，接回后自动恢复' };
     if (n.group === 'power') return { flags: ['servoPower'], text: '所有舵机失去电源或参考地，全部停在当前角度' };
     return { flags: [], text: '只影响调试串口，日志看不到了，系统行为不变' };
   }
@@ -189,7 +190,8 @@
         js_cmd_84e_stop: function () { self.cmd84eStop(); },
         js_cmd_track: function (e, a, d, id) { self.cmdTrack(e, a, d, id); },
         js_cmd_release: function (e) { self.cmdRelease(e); },
-        js_abort: function () { throw new Error('固件进入 Error_Handler'); }
+        js_abort: function () { throw new Error('固件进入 Error_Handler'); },
+        js_i2c_ok: function () { return self.flags.servoBus ? 0 : 1; }
       },
       wasi_snapshot_preview1: {}
     };
@@ -242,6 +244,7 @@
     }
   };
   World.prototype.handlePwm = function (tim, ch, us) {
+    if (us <= 0) return;       // 驱动板关闭输出：舵机没有力，按停在原地处理
     var key = tim === 2 ? ['SR', 'SAP', 'SAT', 'SBP'][ch - 1] : [null, 'SBT', 'SEP', 'SET'][ch - 1];
     if (!key) return;
     var tilt = key === 'SAT' || key === 'SBT' || key === 'SET';

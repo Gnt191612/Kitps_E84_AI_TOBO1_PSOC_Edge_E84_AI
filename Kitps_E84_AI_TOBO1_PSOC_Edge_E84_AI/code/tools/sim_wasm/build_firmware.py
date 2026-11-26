@@ -26,7 +26,7 @@ OUT = os.path.join(HERE, "..", "sim_3d", "firmware_wasm.js")
 
 # 和 tests/run_tests.ps1 的 test_h7_demo_flow 使用同一组真实源码
 SOURCES = [
-    "Core/scheduler.c", "Drivers/gimbal.c", "Drivers/servo.c",
+    "Core/scheduler.c", "Drivers/gimbal.c", "Drivers/servo.c", "Drivers/servo_out.c", "Drivers/pca9685.c",
     "Radar/radar_process.c", "Radar/radar_map.c",
     "TargetManager/target_list.c", "TargetManager/target_state.c", "TargetManager/target_switch.c",
     "ClosedLoop/closed_loop.c", "ClosedLoop/relock_logic.c", "ClosedLoop/assist_localize.c",
@@ -39,7 +39,7 @@ INCLUDE_DIRS = ["", "Core", "Drivers", "Radar", "Algorithm", "TargetManager", "C
 
 def source_hash():
     """固件源码和宿主的哈希，统一换行，避免 Windows 和 Linux 检出结果不同。"""
-    files = [os.path.join(HERE, "sim_host.c")]
+    files = [os.path.join(HERE, "sim_host.c"), os.path.join(TESTS, "stubs", "pca9685_fake.c")]
     for d in ["Core", "Drivers", "Radar", "Algorithm", "TargetManager", "ClosedLoop", "Datalogger"]:
         for name in os.listdir(os.path.join(H7, d)):
             if name.endswith((".c", ".h")):
@@ -84,7 +84,7 @@ def build():
     with tempfile.TemporaryDirectory(dir=os.path.join(REPO, ".tools")) as tmp:
         wasm = os.path.join(tmp, "firmware.wasm")
         env = dict(os.environ, TMP=tmp, TEMP=tmp)
-        cmd = [clang] + flags + [os.path.join(HERE, "sim_host.c")] + [os.path.join(H7, s) for s in SOURCES] + ["-o", wasm] + link
+        cmd = [clang] + flags + [os.path.join(HERE, "sim_host.c"), os.path.join(TESTS, "stubs", "pca9685_fake.c")] + [os.path.join(H7, s) for s in SOURCES] + ["-o", wasm] + link
         subprocess.run(cmd, check=True, env=env)
         data = open(wasm, "rb").read()
     b64 = base64.b64encode(data).decode()

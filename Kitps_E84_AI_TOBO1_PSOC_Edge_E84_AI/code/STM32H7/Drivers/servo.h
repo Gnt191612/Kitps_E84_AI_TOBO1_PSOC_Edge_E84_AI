@@ -27,6 +27,7 @@ extern "C" {
 /*----------------------------------------------------------------------------
  * 硬件引脚映射
  *----------------------------------------------------------------------------*/
+/* 下面的定时器参数只在 SERVO_OUT_PCA9685=0（H7 直接输出 PWM）时使用 */
 #define SERVO_TIM_HANDLE        (&htim2)       /* TIM2 */
 #define SERVO_TIM_CHANNEL       TIM_CHANNEL_1  /* CH1 → PA0 */
 #define SERVO_GPIO_PORT         GPIOA

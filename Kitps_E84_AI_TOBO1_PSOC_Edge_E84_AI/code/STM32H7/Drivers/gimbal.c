@@ -4,7 +4,7 @@
  */
 
 #include "gimbal.h"
-#include "tim.h"
+#include "servo_out.h"
 
 static uint8_t s_initialized = 0;
 static float s_tilt_angle[GIMBAL_COUNT] = {90.0f, 90.0f, 90.0f};
@@ -20,22 +20,9 @@ static float ClampPanAngle(float angle)
     return angle;
 }
 
-static const struct {
-    TIM_HandleTypeDef *htim;
-    uint32_t channel;
-} s_pan_tbl[GIMBAL_COUNT] = {
-    { &htim2, TIM_CHANNEL_2 },   /* GIMBAL_CAM0 Pan: PA1 */
-    { &htim2, TIM_CHANNEL_4 },   /* GIMBAL_CAM1 Pan: PA3 */
-    { &htim3, TIM_CHANNEL_3 },   /* GIMBAL_CAM2 Pan: PB0 */
-};
-static const struct {
-    TIM_HandleTypeDef *htim;
-    uint32_t channel;
-} s_tilt_tbl[GIMBAL_COUNT] = {
-    { &htim2, TIM_CHANNEL_3 },   /* GIMBAL_CAM0 Tilt: PA2 */
-    { &htim3, TIM_CHANNEL_2 },   /* GIMBAL_CAM1 Tilt: PC7 */
-    { &htim3, TIM_CHANNEL_4 },   /* GIMBAL_CAM2 Tilt: PB1 */
-};
+/* 各云台的输出通道（PCA9685 通道号，见 servo_out.h） */
+static const ServoOutCh_t s_pan_ch[GIMBAL_COUNT] = { SERVO_OUT_CAM0_PAN, SERVO_OUT_CAM1_PAN, SERVO_OUT_CAM2_PAN };
+static const ServoOutCh_t s_tilt_ch[GIMBAL_COUNT] = { SERVO_OUT_CAM0_TILT, SERVO_OUT_CAM1_TILT, SERVO_OUT_CAM2_TILT };
 
 static uint32_t AngleToCCR(float angle, uint32_t ccr_min, uint32_t ccr_max)
 {
@@ -51,16 +38,8 @@ void Gimbal_Init(void)
 
     s_initialized = 1;
 
-    /* 先写入初始姿态，再启动 PWM，避免上电瞬间输出旧 CCR。 */
-    for (int i = 0; i < GIMBAL_COUNT; i++) {
-        __HAL_TIM_SET_COMPARE(s_pan_tbl[i].htim, s_pan_tbl[i].channel,
-                              GIMBAL_PAN_135DEG);
-        __HAL_TIM_SET_COMPARE(s_tilt_tbl[i].htim, s_tilt_tbl[i].channel,
-                              GIMBAL_TILT_90DEG);
-        HAL_TIM_PWM_Start(s_pan_tbl[i].htim, s_pan_tbl[i].channel);
-        HAL_TIM_PWM_Start(s_tilt_tbl[i].htim, s_tilt_tbl[i].channel);
-    }
-
+    /* 驱动板上电后全部通道关闭，第一次设定角度时才有脉冲 */
+    ServoOut_Init();
     Gimbal_CenterAll();
 }
 
@@ -71,7 +50,7 @@ void Gimbal_SetPan(GimbalId_t gimbal, float angle)
     angle = ClampPanAngle(angle);
     uint32_t ccr = (uint32_t)(GIMBAL_PAN_0DEG +
         (angle / 270.0f) * (GIMBAL_PAN_270DEG - GIMBAL_PAN_0DEG) + 0.5f);
-    __HAL_TIM_SET_COMPARE(s_pan_tbl[gimbal].htim, s_pan_tbl[gimbal].channel, ccr);
+    ServoOut_SetPulseUs(s_pan_ch[gimbal], ccr);
     s_pan_angle[gimbal] = angle;
     s_pan_target[gimbal] = angle;
 }
@@ -167,7 +146,7 @@ void Gimbal_SetTilt(GimbalId_t gimbal, float angle)
     if (angle > 180.0f) angle = 180.0f;
     s_tilt_angle[gimbal] = angle;
     uint32_t ccr = AngleToCCR(angle, GIMBAL_TILT_0DEG, GIMBAL_TILT_180DEG);
-    __HAL_TIM_SET_COMPARE(s_tilt_tbl[gimbal].htim, s_tilt_tbl[gimbal].channel, ccr);
+    ServoOut_SetPulseUs(s_tilt_ch[gimbal], ccr);
 }
 
 void Gimbal_Point(GimbalId_t gimbal, float pan_deg, float tilt_deg)

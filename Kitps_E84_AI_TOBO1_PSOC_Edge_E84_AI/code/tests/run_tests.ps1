@@ -37,6 +37,7 @@ $tests = @()
 $SCHED = @(
     'test_h7_scheduler.c', 'stubs/h7_stubs.c',
     "$H7/Core/scheduler.c", "$H7/Drivers/gimbal.c", "$H7/Drivers/servo.c",
+    "$H7/Drivers/servo_out.c", "$H7/Drivers/pca9685.c", "stubs/pca9685_fake.c",
     "$H7/TargetManager/target_list.c", "$H7/TargetManager/target_state.c", "$H7/TargetManager/target_switch.c",
     "$H7/ClosedLoop/closed_loop.c", "$H7/ClosedLoop/relock_logic.c", "$H7/ClosedLoop/assist_localize.c",
     "$H7/Algorithm/data_fusion.c", "$H7/Algorithm/geometry.c", "$H7/Algorithm/motion_predict.c",
@@ -49,11 +50,15 @@ $tests += Build 'test_h7_recog_track' ($H7INC + @('-DEXP_RECOG_WHILE_TRACK=1', '
 $tests += Build 'test_h7_demo_flow' ($H7INC + @('-DSTUB_REAL_RADAR')) @(
     'test_h7_demo_flow.c', 'stubs/h7_stubs.c',
     "$H7/Core/scheduler.c", "$H7/Drivers/gimbal.c", "$H7/Drivers/servo.c",
+    "$H7/Drivers/servo_out.c", "$H7/Drivers/pca9685.c", "stubs/pca9685_fake.c",
     "$H7/Radar/radar_process.c", "$H7/Radar/radar_map.c",
     "$H7/TargetManager/target_list.c", "$H7/TargetManager/target_state.c", "$H7/TargetManager/target_switch.c",
     "$H7/ClosedLoop/closed_loop.c", "$H7/ClosedLoop/relock_logic.c", "$H7/ClosedLoop/assist_localize.c",
     "$H7/Algorithm/data_fusion.c", "$H7/Algorithm/geometry.c", "$H7/Algorithm/motion_predict.c",
     "$H7/Algorithm/kalman_filter.c", "$H7/Datalogger/exp_log.c")
+
+$tests += Build 'test_pca9685' $H7INC @(
+    'test_pca9685.c', "$H7/Drivers/servo_out.c", "$H7/Drivers/pca9685.c", 'stubs/pca9685_fake.c')
 
 $tests += Build 'test_h7_units' $H7INC @(
     'test_h7_units.c', "$H7/Radar/radar_map.c", "$H7/Radar/radar_driver.c", "$H7/Algorithm/geometry.c")

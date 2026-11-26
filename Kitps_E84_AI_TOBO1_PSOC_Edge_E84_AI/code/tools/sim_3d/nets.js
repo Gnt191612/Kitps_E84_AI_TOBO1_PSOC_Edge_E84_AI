@@ -7,7 +7,7 @@
 window.SIM_NETS = (function () {
   var C = { tx: '#2f7fe0', rx: '#25a55f', gnd: '#23262b', v33: '#e0453a', v18: '#f0a030', v5: '#d8212a', trig: '#f08020', echo: '#e8c020', sig: '#ef8a1e', srv: '#d82a2a', brown: '#6d3f22', usb: '#b9bdc2' };
   var n = [];
-  // drvTo、drvFrom：经电源分配板时这根线两端改接哪里；only：只在这种接法下存在
+  // only：只在这种接法下存在（'pc' = 临时接电脑调试）
   function add(group, title, from, to, color, note, opt) { n.push({ id: 'n' + n.length, group: group, title: title, from: from, to: to, color: color, note: note || '', drvTo: opt && opt.drvTo, drvFrom: opt && opt.drvFrom, only: opt && opt.only }); }
 
   // H7 ↔ 84E（必须经过 1.8 V ↔ 3.3 V 电平转换）
@@ -38,38 +38,38 @@ window.SIM_NETS = (function () {
   add('radar', '雷达共地', 'R.GND', 'BB.G', C.gnd);
 
   // 调试串口
-  add('debug', '调试串口 H7 发送', 'H7.PC10', 'TTL.RXD', C.tx, 'UART4 TX，921600，日志和 $E 事件');
-  add('debug', '调试串口 H7 接收', 'TTL.TXD', 'H7.PC11', C.rx, 'UART4 RX，STOP/START/STATUS/RELEARN');
-  add('debug', '调试串口共地', 'TTL.GND', 'H7.GNDA', C.gnd);
+  // 整机不接电脑，这几根线只在调试时临时接，默认不画
+  add('debug', '调试串口 H7 发送', 'H7.PC10', 'TTL.RXD', C.tx, 'UART4 TX，921600，日志和 $E 事件', { only: 'pc' });
+  add('debug', '调试串口 H7 接收', 'TTL.TXD', 'H7.PC11', C.rx, 'UART4 RX，STOP/START/STATUS/RELEARN', { only: 'pc' });
+  add('debug', '调试串口共地', 'TTL.GND', 'H7.GNDA', C.gnd, '', { only: 'pc' });
 
-  // 七只舵机：插头插在分配板上，电源走分配板，信号从 S 针接杜邦线到 H7
-  [['SR', '雷达水平舵机', 'H7.PA0', 'TIM2_CH1'],
-   ['SAP', 'ESP32-A 水平舵机', 'H7.PA1', 'TIM2_CH2'], ['SAT', 'ESP32-A 俯仰舵机', 'H7.PA2', 'TIM2_CH3'],
-   ['SBP', 'ESP32-B 水平舵机', 'H7.PA3', 'TIM2_CH4'], ['SBT', 'ESP32-B 俯仰舵机', 'H7.PC7', 'TIM3_CH2'],
-   ['SEP', '84E 水平舵机', 'H7.PB0', 'TIM3_CH3'], ['SET', '84E 俯仰舵机', 'H7.PB1', 'TIM3_CH4']].forEach(function (s) {
-    add('servoSig', s[1] + ' 信号', s[0] + '.S', s[2], C.sig, s[3] + '，50 Hz PWM，脉宽须逐只标定', { drvFrom: 'DRV.S_' + s[0] });
-    add('servoSig', s[1] + ' 插头信号', s[0] + '.S', 'DRV.S_' + s[0], C.sig, '舵机插头的橙线，插到分配板 S 针', { only: 'drv' });
-    add('servoPwr', s[1] + ' 电源', s[0] + '.V', 'BB.V', C.srv, '外部舵机电源，不从开发板取电', { drvTo: 'DRV.V_' + s[0] });
-    add('servoPwr', s[1] + ' 地', s[0] + '.N', 'BB.G', C.brown, '', { drvTo: 'DRV.G_' + s[0] });
+  // 舵机驱动板 PCA9685：H7 只用两根 I2C 线控制它，7 只舵机插头直接插在驱动板上
+  add('i2c', '驱动板 SCL', 'H7.PB8', 'PCA.SCL', C.trig, 'I2C1_SCL，100 kHz。上拉用驱动板自带的 10 kΩ');
+  add('i2c', '驱动板 SDA', 'H7.PB9', 'PCA.SDA', C.echo, 'I2C1_SDA，驱动板地址 0x40');
+  add('i2c', '驱动板逻辑供电', 'H7.3V3B', 'PCA.VCC', C.v33, '只给芯片供电，3.3 V。不要接到 V+');
+  add('i2c', '驱动板共地', 'PCA.GND', 'BB.G', C.gnd, '和 H7 共地，舵机信号以它为基准');
+  [['SR', '雷达水平舵机', 0], ['SAP', 'ESP32-A 水平舵机', 1], ['SAT', 'ESP32-A 俯仰舵机', 2],
+   ['SBP', 'ESP32-B 水平舵机', 3], ['SBT', 'ESP32-B 俯仰舵机', 4], ['SEP', '84E 水平舵机', 5], ['SET', '84E 俯仰舵机', 6]].forEach(function (s) {
+    add('servoSig', s[1] + ' 信号', s[0] + '.S', 'PCA.S' + s[2], C.sig, '驱动板通道 ' + s[2] + '，50 Hz，脉宽须逐只标定。插头黄线对 PWM 排针');
+    add('servoPwr', s[1] + ' 电源', s[0] + '.V', 'PCA.V' + s[2], C.srv, '插头红线，电来自驱动板 V+');
+    add('servoPwr', s[1] + ' 地', s[0] + '.N', 'PCA.G' + s[2], C.brown, '插头棕线');
   });
 
-  // 电源
-  add('power', '舵机电源正极', 'PSU.P', 'BB.V', C.v5, '输出调到 5.0~5.2 V 再接舵机，要求 ≥3 A。蓝色升压板不达标就换 5 V 5 A 适配器。用粗线', { drvTo: 'DRV.VIN' });
-  add('power', '舵机电源负极', 'PSU.N', 'BB.G', C.gnd, '必须与 H7 共地', { drvTo: 'DRV.GIN' });
-  add('power', '分配板与 H7 共地', 'DRV.GND', 'BB.G', C.gnd, '舵机信号以 H7 的地为基准，必须共地', { only: 'drv' });
+  // 舵机电源：独立充电宝 → USB 转端子线 → 驱动板 V+ 绿色端子。不经升压板
+  add('power', '舵机电源正极', 'CHG.S', 'PCA.VP', C.v5, '舵机专用充电宝的 5V⎓3A 口，USB 转端子线红线。不接升压板');
+  add('power', '舵机电源负极', 'CHG.S', 'PCA.VN', C.gnd, 'USB 转端子线黑线。驱动板内部 V+ 的地和 GND 相通，所以和 H7 共地');
   add('power', 'H7 共地', 'H7.GNDB', 'BB.G', C.gnd);
 
   // 开发板都用 USB 线供电，杜邦线只传信号和共地
-  add('usb', 'H7 USB 供电', 'H7.USB', 'HUB.H7', C.usb, 'USB-C。H7 板没有原理图，上电后看电源灯确认这个口能供电');
-  add('usb', 'ESP32-A USB 供电', 'A.USB', 'HUB.A', C.usb, 'USB-C，插 TTL 口，下载和日志也走这里');
-  add('usb', 'ESP32-B USB 供电', 'B.USB', 'HUB.B', C.usb, 'USB-C，插 TTL 口，下载和日志也走这里');
-  add('usb', '84E USB 供电', 'E.USB', 'HUB.E', C.usb, 'USB-C，插 KitProg3 口（以板上丝印为准），$I 和 $C84 也从这里输出');
-  add('usb', 'USB-TTL 接电脑', 'TTL.USB', 'HUB.TTL', C.usb, '只用于看日志和发命令，要接电脑');
-  add('usb', '舵机电源输入', 'PSU.USB', 'CHG.USB', C.usb, '蓝色升压板插独立充电头（≥5 V 3 A），不和开发板共用');
+  add('usb', 'H7 USB 供电', 'H7.USB', 'BANK2.H7', C.usb, '充电宝 + 充电线。烧录时改接电脑。GND 经面包板和其他板共地');
+  add('usb', 'ESP32-A USB 供电', 'A.USB', 'BANK.A', C.usb, '充电线插 OTG 口。烧录或看 ESP32 日志时改插 TTL 口。GND 杜邦线必须接到 H7，否则串口不通');
+  add('usb', 'ESP32-B USB 供电', 'B.USB', 'BANK.B', C.usb, '充电线插 OTG 口。烧录或看 ESP32 日志时改插 TTL 口。GND 杜邦线必须接到 H7，否则串口不通');
+  add('usb', '84E USB 供电', 'E.USB', 'BANK2.E', C.usb, '充电宝 + 充电线。$I 和 $C84 日志走 KitProg3 口，要看日志或烧录时接电脑');
+  add('usb', 'USB-TTL 接电脑', 'TTL.USB', 'HUB.TTL', C.usb, '只用于调试时看日志和发命令', { only: 'pc' });
   return n;
 })();
 
 window.SIM_GROUPS = {
   uart84: 'H7 ↔ 84E', uartA: 'H7 ↔ ESP32-A', uartB: 'H7 ↔ ESP32-B', radar: '雷达',
-  debug: '调试串口', servoSig: '舵机信号', servoPwr: '舵机供电', power: '电源与共地', usb: 'USB 供电'
+  i2c: 'H7 ↔ 舵机驱动板', servoSig: '舵机信号', servoPwr: '舵机供电', power: '舵机电源与共地', usb: 'USB 供电'
 };

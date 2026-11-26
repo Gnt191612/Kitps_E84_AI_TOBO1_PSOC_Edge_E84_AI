@@ -34,6 +34,7 @@ JS_IMPORT("js_cmd_84e_stop") void js_cmd_84e_stop(int id);
 JS_IMPORT("js_cmd_track")  void  js_cmd_track(int esp, float angle, float dist, int id);
 JS_IMPORT("js_cmd_release") void js_cmd_release(int esp);
 JS_IMPORT("js_abort")      void  js_abort(void);
+JS_IMPORT("js_i2c_ok")     int   js_i2c_ok(void);
 
 /* ---- HAL ---- */
 TIM_TypeDef stub_TIM2, stub_TIM3;
@@ -49,6 +50,12 @@ void stub_set_compare(TIM_HandleTypeDef *h, uint32_t ch, uint32_t v)
 }
 
 void Error_Handler(void) { js_abort(); }
+
+/* 模拟的 PCA9685（tests/stubs/pca9685_fake.c）：通道 0~6 依次是雷达、A 水平/俯仰、B 水平/俯仰、84E 水平/俯仰。
+ * 交给 world.js 时仍按原来的 TIM/通道编号，世界模型不用改 */
+static const int s_pca_tim[7] = { 2, 2, 2, 2, 3, 3, 3 }, s_pca_ch[7] = { 1, 2, 3, 4, 2, 3, 4 };
+void stub_pca_output(int ch, uint32_t us) { if (ch >= 0 && ch < 7) js_pwm(s_pca_tim[ch], s_pca_ch[ch], (int)us); }
+int  stub_pca_bus_ok(void) { return js_i2c_ok(); }
 
 /* ---- 日志 ---- */
 static void emit_line(const char *format, va_list ap)
