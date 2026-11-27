@@ -455,7 +455,7 @@ async function power() {
   };
   const plenty = await run(10, 'drv');
   check(plenty.overMs === 0 && plenty.stallMs === 0, '电源充足时不该超限也不该停转');
-  check(plenty.peakA > 0.8 && plenty.peakA <= 7 * 0.65 + 0.01, '峰值应超过单只舵机、不超过 7 只同时启动，实际 ' + plenty.peakA.toFixed(2));
+  check(plenty.peakA > 0.8 && plenty.peakA <= 7 * PARAMS.servoSurgeA.v + 0.01, '峰值应超过单只舵机、不超过 7 只同时启动，实际 ' + plenty.peakA.toFixed(2));
   check(plenty.minV > 4.3, '驱动板加充足电源，电压应较稳（USB 线压降约 0.5 V），实际 ' + plenty.minV.toFixed(2));
   const bb = await run(10, 'bb');
   check(bb.minV < plenty.minV - 0.3, '面包板路径的压降应明显更大：' + bb.minV.toFixed(2) + ' vs ' + plenty.minV.toFixed(2));

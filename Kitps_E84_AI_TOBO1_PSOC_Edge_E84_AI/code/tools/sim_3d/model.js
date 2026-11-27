@@ -535,52 +535,50 @@ window.Sim3DModel = (function () {
     return g;
   }
 
-  /* ---------- 可转动的云台 ---------- */
-  // 手切的泡沫块：顶点按位置做小扰动，棱边不至于太整齐
-  function foamBlock(parent, w, d, h, x, y, z) {
-    var geo = new T.BoxGeometry(w, d, h, 5, 6, 3), p = geo.attributes.position;
-    for (var i = 0; i < p.count; i++) {
-      var a = p.getX(i), b = p.getY(i), c = p.getZ(i), n = Math.sin(a * 7.1 + b * 3.3 + c * 5.7) * 0.06;
-      p.setXYZ(i, a + n, b + Math.sin(a * 2.3 + c * 8.1) * 0.06, c + Math.sin(b * 6.1 + a * 4.9) * 0.06);
-    }
-    geo.computeVertexNormals();
-    var m = new T.Mesh(geo, std(0xf4f3ee, 0.95));
-    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m);
-    return m;
-  }
-  // 结构按实物照片（作品提交材料/概图.jpg、ESP32.jpg、84E.jpg），尺寸是估计的：
-  //   水平舵机竖放，转轴朝上，长边顺着泡沫块；泡沫块粘在舵盘上，随水平舵机一起转。
-  //   俯仰舵机平躺在泡沫块上：贴纸朝上，导线朝后，转轴水平朝一侧，带动前面的泡沫和板子俯仰。
-  // opt：rear/front 下层泡沫伸到轴后/轴前多远；blockH、blockW 下层泡沫的高和宽；
-  //      neck 板背后那段泡沫 {w, z0, z1}（相对俯仰轴），要给排针和杜邦线留位置；mount 板子中心相对俯仰轴的位置
+  /* ---------- 可转动的云台（2026-11-26 起用成品支架代替泡沫块，见 WIRING.md 第 4 节） ---------- */
+  // ESP32：9g 尼龙二自由度云台（黑色）；84E：铝合金 U 型舵机支架加亚克力转接板（银色）。尺寸按常见商品估计。
+  //   水平舵机竖放在底座支架里，转轴朝上，上面装转盘；俯仰舵机侧立在转盘上，转轴水平朝左；
+  //   U 型叉架一边接俯仰舵盘，一边是对面的转轴，前面是安装板；开发板用尼龙柱固定在安装板前面。
+  // opt：metal 是否金属件；plate [宽, 高] 安装板；standoff 尼龙柱长度；mountZ 板中心比俯仰轴高多少；
+  //      lens 镜头在开发板本地坐标里的位置（板 x 右、y 上、z 朝外）
+  var TILT_AXIS = { x: -1.4, z: 2.05 };   // 俯仰轴在转盘坐标里的位置（转盘原点 = 水平舵机轴顶）
   function gimbal(parent, reg, key, name, renderer, opt) {
     var base = new T.Group(); parent.add(base);
     var pan = new T.Group(), tilt = new T.Group(), body = new T.Group();
+    var mat = opt.metal ? std(0xb9bec6, 0.35, 0.8) : std(0x1d1f23, 0.7);
     // body 以水平转轴为原点，安装朝向由 applyLayout 设置
     body.position.set(0.5, 0, 0); base.add(body);
     var ps = servo(body, reg, 'S' + key + 'P', name + ' 水平舵机');
     ps.rotation.z = Math.PI / 2; ps.position.set(0, -0.5, 0);
+    // 底座支架：底板和夹住舵机的两块侧板
+    box(body, 2.1, 3.2, 0.2, mat, 0, -0.5, -0.1);
+    [-0.72, 0.72].forEach(function (x) { box(body, 0.16, 3.0, 1.9, mat, x, -0.5, 0.95); });
     pan.position.set(0.5, 0, 2.9); base.add(pan);
-    box(pan, 0.5, 3.3, 0.12, WHITE, 0, 0, 0.06);     // 舵盘
-    foamBlock(pan, opt.blockW, opt.rear + opt.front, opt.blockH, 0, (opt.front - opt.rear) / 2, 0.12 + opt.blockH / 2);
-    // 俯仰舵机平躺：舵机 x → 前，舵机 y → 下（贴纸朝上），舵机 z（转轴）→ 左
-    var SY = -0.2, SZ = 0.12 + opt.blockH + 0.61;
+    box(pan, 3.4, 2.6, 0.25, mat, 0.2, 0, 0.27);        // 转盘
+    // 俯仰舵机侧立：舵机 x → 上，舵机 y → 前后，舵机 z（转轴）→ 左
     var ts = servo(pan, reg, 'S' + key + 'T', name + ' 俯仰舵机');
-    ts.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, 1, 0), new T.Vector3(0, 0, -1), new T.Vector3(-1, 0, 0)));
-    ts.position.set(1.1, SY, SZ);
-    // 俯仰转轴穿过舵机输出轴，方向左右
-    var TY = SY + 0.5;
-    tilt.position.set(0, TY, SZ); pan.add(tilt);
-    var my = opt.mount[1];
-    box(tilt, 0.14, 3.2, 0.5, WHITE, -1.72, 1.6, 0);   // 舵臂
-    foamBlock(tilt, 3.7, 1.55, 1.85, 0, 1.52, 0.38);
-    foamBlock(tilt, opt.neck.w, my - 2.3 - 0.16, opt.neck.z1 - opt.neck.z0, 0, (2.3 + my - 0.16) / 2, (opt.neck.z0 + opt.neck.z1) / 2);
+    ts.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, 0, 1), new T.Vector3(0, 1, 0), new T.Vector3(-1, 0, 0)));
+    ts.position.set(1.325, 0, 1.55);
+    box(pan, 0.15, 1.7, 3.0, mat, -0.5, 0, 1.75);       // 夹住舵机安装耳的侧板
+    box(pan, 0.15, 1.7, 2.0, mat, 1.6, 0, 1.25);        // 对面的轴座
+    tilt.position.set(TILT_AXIS.x, 0, TILT_AXIS.z); pan.add(tilt);
+    // U 型叉架：两条侧臂，前面一块安装板
+    var arm = 3.1;
+    [-0.1, arm].forEach(function (x) { box(tilt, 0.15, 1.7, 0.9, mat, x, 0.75, 0); });
+    var pw = opt.plate[0], ph = opt.plate[1], cx = arm / 2 - 0.05;
+    box(tilt, pw, 0.25, ph, opt.metal ? std(0xcfe8f5, 0.15) : mat, cx, 1.6, opt.mountZ);
+    var so = opt.standoff;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) {
+      box(tilt, 0.22, so, 0.22, std(0xf2f2ee, 0.6), cx + s[0] * (opt.board[0] / 2 - 0.3), 1.72 + so / 2, opt.mountZ + s[1] * (opt.board[1] / 2 - 0.3));
+    });
     // 板面朝前（本地 +y）：板 x → 世界 -x，板 y → 世界 +z，板 z → 世界 +y
     var mount = new T.Group();
     mount.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(-1, 0, 0), new T.Vector3(0, 0, 1), new T.Vector3(0, 1, 0)));
-    mount.position.set(opt.mount[0], my, opt.mount[2]);
+    mount.position.set(cx, 1.72 + so + 0.16, opt.mountZ);
     tilt.add(mount);
-    return { base: base, body: body, pan: pan, tilt: tilt, mount: mount };
+    var L = opt.lens, cam = new T.Vector3(cx - L[0], mount.position.y + L[2], opt.mountZ + L[1]);
+    // camRise：摄像头比云台底座高多少，applyLayout 用它算 84E 立柱高度
+    return { base: base, body: body, pan: pan, tilt: tilt, mount: mount, cam: cam, camRise: 2.9 + TILT_AXIS.z + cam.z };
   }
 
   function build(scene, cfg, renderer) {
@@ -604,18 +602,14 @@ window.Sim3DModel = (function () {
     var bank2 = powerBank(scene, reg, renderer, 'BANK2', 'H7 / 84E 供电', [['H7', -1.5], ['E', 1.5]]); bank2.position.set(14.5, -21, -0.5); bank2.rotation.z = Math.PI; R.parts.BANK2 = bank2;
     var chg = powerBank(scene, reg, renderer, 'CHG', '舵机专用', [['S', 0]]); chg.position.set(27, -12, -0.5); chg.rotation.z = Math.PI; R.parts.CHG = chg;
 
-    // ESP32-A / B
-    // 板子下半段粘在泡沫上，摄像头那头朝下；排针朝后，所以板背后的泡沫要收窄
-    var espOpt = { rear: 1.7, front: 2.2, blockH: 2.5, blockW: 3.9, neck: { w: 2.0, z0: -0.55, z1: 1.3 }, mount: [0, 4.5, 1.6] };
+    // ESP32-A / B：9g 尼龙云台，板子摄像头那头朝下；排针朝后，尼龙柱要留出杜邦线头的长度
+    var espOpt = { metal: false, plate: [3.2, 2.4], board: [2.86, 6.1], standoff: 2.1, mountZ: 1.9, lens: [0, -2.2, 0.91] };
     var ga = gimbal(scene, reg, 'A', 'ESP32-A', renderer, espOpt), gb = gimbal(scene, reg, 'B', 'ESP32-B', renderer, espOpt);
     esp32(ga.mount, reg, 'A', renderer); esp32(gb.mount, reg, 'B', renderer);
-    ga.cam = gb.cam = new T.Vector3(0, 5.4, -0.6);
     R.gimA = ga; R.gimB = gb;
-    // 84E 立柱：泡沫块更长，向后伸得多；板子 USB 那头对着泡沫，另一头向外伸出
-    var ge = gimbal(scene, reg, 'E', '84E', renderer, { rear: 5, front: 2.2, blockH: 3, blockW: 3.9, neck: { w: 3.6, z0: -3.6, z1: 0.2 }, mount: [-1.8, 4.3, -2.1] });
+    // 84E：铝合金 U 型支架加亚克力转接板，立在两根亚克力立柱上
+    var ge = gimbal(scene, reg, 'E', '84E', renderer, { metal: true, plate: [7.6, 4.8], board: [7.2, 4.4], standoff: 1.0, mountZ: -1.25, lens: [-0.05, 1.25, 1.2] });
     var eb = e84(ge.mount, reg, renderer); R.gimE = ge;
-    ge.cam = new T.Vector3(-1.75, 5.5, -0.85);
-    ge.camRise = 2.9 + (0.12 + 3 + 0.61) - 0.85;   // 摄像头比云台底座高多少，和上面的尺寸对应
     var post = new T.MeshPhysicalMaterial({ color: 0xcfe8f5, transparent: true, opacity: 0.55, roughness: 0.1 });
     R.posts = [box(scene, 0.5, 0.6, 1, post, 0, 0, 0), box(scene, 0.5, 0.6, 1, post, 0, 0, 0)];
     // 雷达

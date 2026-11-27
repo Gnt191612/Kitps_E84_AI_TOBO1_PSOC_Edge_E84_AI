@@ -142,8 +142,8 @@ void Gimbal_SetTilt(GimbalId_t gimbal, float angle)
 {
     if (gimbal >= GIMBAL_COUNT) return;
     if (!s_initialized) Gimbal_Init();
-    if (angle < 0.0f) angle = 0.0f;
-    if (angle > 180.0f) angle = 180.0f;
+    if (angle < GIMBAL_TILT_MIN_DEG) angle = GIMBAL_TILT_MIN_DEG;
+    if (angle > GIMBAL_TILT_MAX_DEG) angle = GIMBAL_TILT_MAX_DEG;
     s_tilt_angle[gimbal] = angle;
     uint32_t ccr = AngleToCCR(angle, GIMBAL_TILT_0DEG, GIMBAL_TILT_180DEG);
     ServoOut_SetPulseUs(s_tilt_ch[gimbal], ccr);

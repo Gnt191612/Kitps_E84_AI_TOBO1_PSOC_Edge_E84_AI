@@ -38,7 +38,7 @@
     falsePositive: { v: 0.076, min: 0, max: 0.5, step: 0.004, unit: '', label: '84E 误报率', why: '模型 v2 按场景留出 7.6%，未实拍' },
     powerLimitA: { v: 3, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '电源可供电流', why: '3 A 是方案要求的下限，不是实测值。蓝色 USB 升压板规格未知，按实测填' },
     servoMoveA: { v: 0.25, min: 0.05, max: 0.8, step: 0.01, unit: 'A', label: '舵机转动电流', why: 'SG90 轻载经验值，未实测' },
-    servoSurgeA: { v: 0.65, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: 'SG90 堵转标称约 650 mA，启动瞬间接近它，未实测' },
+    servoSurgeA: { v: 0.8, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: '飞特 FS90MG 标称堵转 800 mA，DFRobot 270° 舵机没查到，按相同估计，未实测' },
     servoHoldA: { v: 0.03, min: 0, max: 0.3, step: 0.01, unit: 'A', label: '舵机保持电流', why: '静止保持位置时，云台有偏心负载会更大，未实测' },
     uartDelay: { v: 3, min: 0, max: 40, step: 1, unit: 'ms', label: '串口延时', why: '按帧长和波特率估算' },
     uartDrop: { v: 0, min: 0, max: 0.3, step: 0.01, unit: '', label: '串口丢帧率', why: '接线正常时估计很低' }
