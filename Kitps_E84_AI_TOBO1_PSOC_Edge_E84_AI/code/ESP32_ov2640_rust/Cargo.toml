@@ -19,6 +19,10 @@ self-test = []
 # Stream a low-rate grayscale preview and tracking metadata over UART0 for the
 # host monitor (tools/monitor/monitor.py). Off in production.
 telemetry = []
+# Keep the 80x60 preview flowing while the tracker is Idle. `idle-preview`
+# enables `telemetry`; use it without `self-test` to see the real camera before
+# an H7 TRACK command arrives.
+idle-preview = ["telemetry"]
 
 [dependencies]
 critical-section = "1.2.0"

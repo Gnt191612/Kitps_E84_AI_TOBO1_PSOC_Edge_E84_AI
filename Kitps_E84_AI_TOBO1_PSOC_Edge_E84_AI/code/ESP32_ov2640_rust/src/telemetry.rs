@@ -24,7 +24,7 @@ use esp_hal::Async;
 use esp_hal::uart::{Config, UartTx};
 use kipts_tracker_core::math::{clamp_i32, round_i32};
 use kipts_tracker_core::tracker::{TrackState, Tracker};
-use kipts_tracker_core::vision::{IMAGE_PIXELS, IMAGE_WIDTH, PIXEL_TO_MM};
+use kipts_tracker_core::vision::{IMAGE_PIXELS, IMAGE_WIDTH, PIXEL_TO_MM, ROI_MAX};
 use static_cell::StaticCell;
 
 pub const BAUD: u32 = 921_600;
@@ -177,11 +177,28 @@ pub fn send_track(
     fps_x10: u16,
     seq: u16,
 ) {
+    let idle = state == TrackState::Idle;
     let output = tracker.output();
-    let rois = tracker.roi_rects();
-    let raw = tracker.last_match_pixel();
-    let x_px = clamp_i32(round_i32(output.x_mm / PIXEL_TO_MM), -1, i16::MAX as i32) as i16;
-    let y_px = clamp_i32(round_i32(output.y_mm / PIXEL_TO_MM), -1, i16::MAX as i32) as i16;
+    let rois = if idle {
+        [None; ROI_MAX]
+    } else {
+        tracker.roi_rects()
+    };
+    let raw = if idle {
+        None
+    } else {
+        tracker.last_match_pixel()
+    };
+    let x_px = if idle {
+        -1
+    } else {
+        clamp_i32(round_i32(output.x_mm / PIXEL_TO_MM), -1, i16::MAX as i32) as i16
+    };
+    let y_px = if idle {
+        -1
+    } else {
+        clamp_i32(round_i32(output.y_mm / PIXEL_TO_MM), -1, i16::MAX as i32) as i16
+    };
     let (raw_x, raw_y) = raw
         .map(|(x, y)| {
             (
@@ -198,19 +215,23 @@ pub fn send_track(
     let payload = &mut packet.bytes[HEADER_LEN..HEADER_LEN + TRACK_PAYLOAD_LEN];
     let mut offset = 0usize;
     put_u8(payload, &mut offset, state.code());
-    put_u8(payload, &mut offset, tracker.target_id());
-    put_u8(payload, &mut offset, u8::from(output.lost));
+    put_u8(
+        payload,
+        &mut offset,
+        if idle { 0 } else { tracker.target_id() },
+    );
+    put_u8(payload, &mut offset, u8::from(!idle && output.lost));
     put_u8(payload, &mut offset, rois.iter().flatten().count() as u8);
     put_i16(payload, &mut offset, x_px);
     put_i16(payload, &mut offset, y_px);
-    put_f32(payload, &mut offset, output.x_mm);
-    put_f32(payload, &mut offset, output.y_mm);
-    put_f32(payload, &mut offset, output.pan);
-    put_f32(payload, &mut offset, output.tilt);
+    put_f32(payload, &mut offset, if idle { 0.0 } else { output.x_mm });
+    put_f32(payload, &mut offset, if idle { 0.0 } else { output.y_mm });
+    put_f32(payload, &mut offset, if idle { 0.0 } else { output.pan });
+    put_f32(payload, &mut offset, if idle { 0.0 } else { output.tilt });
     put_i16(payload, &mut offset, raw_x);
     put_i16(payload, &mut offset, raw_y);
-    put_u32(payload, &mut offset, proc_us);
-    put_u16(payload, &mut offset, fps_x10);
+    put_u32(payload, &mut offset, if idle { 0 } else { proc_us });
+    put_u16(payload, &mut offset, if idle { 0 } else { fps_x10 });
     for roi in rois {
         match roi {
             Some(rect) => {

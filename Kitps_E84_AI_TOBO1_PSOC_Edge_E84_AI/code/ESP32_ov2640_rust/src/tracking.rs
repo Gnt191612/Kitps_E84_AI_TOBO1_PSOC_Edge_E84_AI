@@ -77,6 +77,8 @@ pub async fn tracking_task(
     let mut proc_max_us = 0u64;
     #[cfg(feature = "telemetry")]
     let mut last_fps_x10 = 0u16;
+    #[cfg(feature = "idle-preview")]
+    let mut idle_preview_frame = 0u32;
 
     info!("tracking pipeline ready; waiting for H7 commands");
 
@@ -139,9 +141,28 @@ pub async fn tracking_task(
         }
         frame_pos = 0;
 
-        // While idle we still drain the camera so VSYNC alignment is preserved,
-        // but there is no target to process.
+        // While idle we still drain the camera so VSYNC alignment is preserved.
+        // The optional idle-preview feature converts every fifth frame and sends
+        // it with an IDLE status packet; tracking and H7 results stay untouched.
         if tracker.state() == TrackState::Idle {
+            #[cfg(feature = "idle-preview")]
+            {
+                idle_preview_frame = idle_preview_frame.wrapping_add(1);
+                if idle_preview_frame.is_multiple_of(telemetry::IMAGE_EVERY)
+                    && let Some(sender) = telemetry.as_ref()
+                    && rgb565_to_gray(rgb, gray).is_ok()
+                {
+                    telemetry::send_image(sender, gray, idle_preview_frame as u16);
+                    telemetry::send_track(
+                        sender,
+                        &tracker,
+                        TrackState::Idle,
+                        0,
+                        0,
+                        idle_preview_frame as u16,
+                    );
+                }
+            }
             continue;
         }
 

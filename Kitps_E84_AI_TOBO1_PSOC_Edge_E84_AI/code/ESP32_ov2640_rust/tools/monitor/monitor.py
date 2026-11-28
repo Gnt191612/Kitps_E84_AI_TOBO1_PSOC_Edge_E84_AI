@@ -364,23 +364,27 @@ class MonitorApp:
         scale_x = self.display_size[0] / 160
         scale_y = self.display_size[1] / 120
         if track is not None:
-            for (x, y, w, h) in track.rois:
-                draw.rectangle(
-                    [x * scale_x, y * scale_y, (x + w) * scale_x, (y + h) * scale_y],
-                    outline=(255, 70, 70), width=2,
-                )
-            if track.x_px >= 0 and track.y_px >= 0:
+            if track.state != 0:
+                for (x, y, w, h) in track.rois:
+                    draw.rectangle(
+                        [x * scale_x, y * scale_y, (x + w) * scale_x, (y + h) * scale_y],
+                        outline=(255, 70, 70), width=2,
+                    )
+            if track.state != 0 and track.x_px >= 0 and track.y_px >= 0:
                 cx, cy = track.x_px * scale_x, track.y_px * scale_y
                 draw.line([(cx - 10, cy), (cx + 10, cy)], fill=(80, 255, 120), width=2)
                 draw.line([(cx, cy - 10), (cx, cy + 10)], fill=(80, 255, 120), width=2)
                 draw.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], outline=(80, 255, 120), width=2)
-            if track.raw_x >= 0 and track.raw_y >= 0:
+            if track.state != 0 and track.raw_x >= 0 and track.raw_y >= 0:
                 rx, ry = track.raw_x * scale_x, track.raw_y * scale_y
                 draw.line([(rx - 5, ry), (rx + 5, ry)], fill=(80, 190, 255), width=1)
                 draw.line([(rx, ry - 5), (rx, ry + 5)], fill=(80, 190, 255), width=1)
             state_names = ["IDLE", "TRACK", "LOST", "RELOCK"]
             state = state_names[track.state] if 0 <= track.state < 4 else f"S{track.state}"
-            draw.text((8, 8), f"{state} target={track.target_id} lost={track.lost}", fill=(255, 220, 80))
+            if track.state == 0:
+                draw.text((8, 8), "IDLE preview (no target)", fill=(255, 220, 80))
+            else:
+                draw.text((8, 8), f"{state} target={track.target_id} lost={track.lost}", fill=(255, 220, 80))
         self.last_frame = base.copy()
         self.photo = self.ImageTk.PhotoImage(base)
         self.canvas.itemconfigure(self.canvas_image, image=self.photo)
@@ -390,13 +394,20 @@ class MonitorApp:
             state = state_names[track.state] if 0 <= track.state < 4 else f"S{track.state}"
             self.labels["state"].configure(text=f"state: {state}")
             self.labels["target"].configure(text=f"target: {track.target_id}  lost={track.lost}")
-            self.labels["result"].configure(text=f"result: ({track.x_px}, {track.y_px}) px")
-            self.labels["raw"].configure(text=f"raw: ({track.raw_x}, {track.raw_y}) px")
-            self.labels["pan/tilt"].configure(text=f"pan/tilt: {track.pan:.1f}, {track.tilt:.1f}")
-            self.labels["proc/fps"].configure(
-                text=f"proc: {track.proc_us / 1000:.1f} ms  fps: {track.fps_x10 / 10:.1f}"
-            )
-            self.labels["rois"].configure(text=f"rois: {len(track.rois)}")
+            if track.state == 0:
+                self.labels["result"].configure(text="result: preview only")
+                self.labels["raw"].configure(text="raw: -")
+                self.labels["pan/tilt"].configure(text="pan/tilt: -")
+                self.labels["proc/fps"].configure(text="proc: -  fps: -")
+                self.labels["rois"].configure(text="rois: -")
+            else:
+                self.labels["result"].configure(text=f"result: ({track.x_px}, {track.y_px}) px")
+                self.labels["raw"].configure(text=f"raw: ({track.raw_x}, {track.raw_y}) px")
+                self.labels["pan/tilt"].configure(text=f"pan/tilt: {track.pan:.1f}, {track.tilt:.1f}")
+                self.labels["proc/fps"].configure(
+                    text=f"proc: {track.proc_us / 1000:.1f} ms  fps: {track.fps_x10 / 10:.1f}"
+                )
+                self.labels["rois"].configure(text=f"rois: {len(track.rois)}")
         else:
             self.labels["state"].configure(text="state: waiting for packets")
         self.labels["packets"].configure(

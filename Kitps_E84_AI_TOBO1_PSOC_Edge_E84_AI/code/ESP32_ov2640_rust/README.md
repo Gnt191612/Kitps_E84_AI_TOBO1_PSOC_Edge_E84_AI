@@ -70,11 +70,16 @@ python3 tools/monitor/monitor.py --demo
 固件侧：
 
 ```bash
-cargo run --release --features 'telemetry self-test'
+# 无 H7：Idle 状态也持续预览真实相机（80x60，约 5 fps）
+cargo run --release --features idle-preview
+
+# 有自检：3 秒后注入 TRACK 并打开彩条
+cargo run --release --features 'idle-preview self-test'
 ```
 
-监控是 best-effort：预览被丢弃不会阻塞跟踪。协议、带宽预算和敏捷 Sprint
-计划见 [`docs/MONITORING.md`](docs/MONITORING.md)。
+`idle-preview` 隐含 `telemetry`；Idle 时发送 `state=0` 状态包，PC 会隐藏 ROI/
+结果叠加，只显示相机画面。监控是 best-effort：预览被丢弃不会阻塞跟踪。协议、
+带宽预算和敏捷 Sprint 计划见 [`docs/MONITORING.md`](docs/MONITORING.md)。
 
 ### 主机测试
 

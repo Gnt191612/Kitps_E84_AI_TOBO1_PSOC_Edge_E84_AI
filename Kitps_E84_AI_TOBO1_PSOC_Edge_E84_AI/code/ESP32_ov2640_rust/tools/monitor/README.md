@@ -38,12 +38,18 @@ Keys: `s` saves the current annotated frame as PNG, `q` quits.
 
 ```bash
 source ~/export-esp.sh
-cargo run --release --features 'telemetry self-test'
+
+# Idle preview: real camera, no H7 required
+cargo run --release --features idle-preview
+
+# Colour bar + injected TRACK for link/tracker testing
+cargo run --release --features 'idle-preview self-test'
 ```
 
-`self-test` enables the OV2640 colour bar and injects a TRACK command. For a
-real H7-driven run use only `--features telemetry`. The feature is off in the
-production build.
+`idle-preview` implies `telemetry`. It keeps sending an 80x60 preview while the
+tracker is Idle, with a `state=0` status packet so the UI hides ROI/result
+overlays. For an H7-driven run use `--features telemetry`; production builds
+keep the feature off.
 
 ## Notes
 

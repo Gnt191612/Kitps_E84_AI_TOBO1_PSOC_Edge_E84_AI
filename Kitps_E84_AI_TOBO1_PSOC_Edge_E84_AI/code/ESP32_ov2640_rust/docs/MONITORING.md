@@ -88,6 +88,27 @@ python3 tools/monitor/monitor.py --replay capture.bin
 `--record capture.bin` 会保存原始字节流，之后可离线回放；窗口里按 `s` 保存
 带叠加层的 PNG，按 `q` 退出。
 
+## Idle 预览模式（无 H7 看真实相机）
+
+默认 `telemetry` 只在跟踪状态发预览；加 `idle-preview` feature 后，Idle 状态
+也会每 5 个相机帧转换一次灰度并发送：
+
+```bash
+cargo run --release --features idle-preview
+```
+
+- 不打开彩条、不注入 TRACK，适合没有 H7 时看真实镜头；
+- 发送 `state=0` 的状态包，PC 会清空 ROI/结果叠加，只显示 `IDLE preview`；
+- 一旦 H7 发 `TRACK`，自动切回跟踪预览，不需要重新烧录；
+- `idle-preview` 隐含 `telemetry`，生产构建仍然不开启。
+
+实机 CH340 测试（8 s）：
+
+```text
+images=40 tracks=40 crc_errors=0 bad_frames=0
+track state=0 x=-1 y=-1 rois=0
+```
+
 ## 敏捷开发方式
 
 ### Sprint 0（本原型，已完成代码/可离线演示）
