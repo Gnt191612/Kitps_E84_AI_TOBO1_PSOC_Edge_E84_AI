@@ -124,5 +124,5 @@ python3 tools/monitor/monitor.py --replay capture.bin
 
 - 预览是 80×60 灰度、约 5 fps，不是全分辨率视频；用于调参/验收足够，不用于演示视频录制。
 - 需要板载 USB-UART 口和电脑的串口权限（Linux 把用户加入 `dialout`）。
-- 当前板子不在线，Sprint 1 的真实串口联调尚未执行；`--demo`/`--self-test` 已通过。
+- 当前板子只接原生 USB/JTAG（`/dev/ttyACM0`），未接板载 USB-UART；Sprint 1 的真实串口联调尚未执行，`--demo`/`--self-test` 已通过。
 - 监控包可能被丢弃；丢包不会影响 H7 结果和跟踪状态。
