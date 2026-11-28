@@ -1,0 +1,25 @@
+include = ["esp-config.toml"]
+
+[build]
+target = "xtensa-esp32s3-none-elf"
+
+[target.xtensa-esp32s3-none-elf]
+runner = "probe-rs run --chip=esp32s3 --preverify --always-print-stacktrace --no-location"
+rustflags = [
+  "-C", "link-arg=-nostartfiles",
+  # esp-hal's linker script intentionally produces an RWX LOAD segment on
+  # Xtensa; suppress the host linker's noisy diagnostic.
+  "-C", "link-arg=-Wl,--no-warn-rwx-segments",
+]
+
+[unstable]
+build-std = ["core"]
+
+[env]
+DEFMT_LOG = "info"
+
+[alias]
+# Host-side unit tests for the platform-independent core crate. The empty
+# -Zbuild-std disables the workspace's xtensa build-std setting for this run.
+test-host = "test -p kipts-tracker-core --target x86_64-unknown-linux-gnu -Zbuild-std="
+fw = "build --release"

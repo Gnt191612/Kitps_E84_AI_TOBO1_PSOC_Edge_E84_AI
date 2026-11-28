@@ -63,6 +63,9 @@ mtbx/
 .project
 .code-workspace
 
+# Rust 固件的 Cargo.lock 必须入库（上面的 *.lock 会误伤）
+!Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/Cargo.lock
+
 # === SDK 自带的 HTML/JS 文档 ===
 *.html
 *.js

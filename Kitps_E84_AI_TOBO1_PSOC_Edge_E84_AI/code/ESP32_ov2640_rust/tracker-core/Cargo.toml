@@ -1,0 +1,10 @@
+[package]
+edition = "2024"
+name = "kipts-tracker-core"
+rust-version = "1.95"
+version = "0.1.0"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

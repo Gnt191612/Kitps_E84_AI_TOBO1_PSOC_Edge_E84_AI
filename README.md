@@ -58,7 +58,8 @@
 ```text
 Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/
 ├── code/STM32H7/              H7 主控、雷达、调度和七路舵机输出
-├── code/ESP32_ov2640/         两块 ESP32 共用的跟踪固件
+├── code/ESP32_ov2640/         两块 ESP32 共用的 C 跟踪固件（当前默认）
+├── code/ESP32_ov2640_rust/    ESP32-S3 的 Rust no_std 移植（可选）
 ├── code/PSE84E_Project/       旧应用逻辑参考，禁止烧录到 KIT_PSE84_AI
 ├── code/WIRING.md             当前实物接线和电气注意事项
 └── Workspace/PSOC_Edge_Machine_Learning_DEEPCRAFT_Deploy_Vision/
@@ -93,6 +94,24 @@ idf.py -p COMx flash monitor
 ```
 
 两块板烧录同一固件；GPIO14 决定 A/B 角色，具体接法见 `code/WIRING.md`。
+
+#### Rust 版 ESP32-S3 固件（可选，暂不替换默认）
+
+Rust 移植位于 `code/ESP32_ov2640_rust`，使用 `esp-hal 1.2`、Embassy 和本地
+vendored 的 `esp32s3-cam-async`，与 C 固件共用同一套引脚和 AA55 协议。需要
+Espressif Xtensa Rust 工具链和 `probe-rs`：
+
+```bash
+cd Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust
+source ~/export-esp.sh
+cargo build --release
+cargo run --release            # probe-rs 烧录并启动
+cargo test-host                # 主机协议/跟踪测试
+```
+
+无 H7 时可加 `--features self-test` 打开 OV2640 彩条并注入 TRACK 命令。构建、
+接线、协议、验证状态和 C→Rust 对照见该目录的 `README.md`，合并计划见
+`docs/INTEGRATION.md`。
 
 ### KIT_PSE84_AI
 
