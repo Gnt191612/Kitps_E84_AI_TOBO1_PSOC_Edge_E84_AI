@@ -120,9 +120,20 @@ python3 tools/monitor/monitor.py --replay capture.bin
 - 每日站会看三个数：预览 fps、元数据 Hz、CRC/丢包；
 - 代码评审先看协议兼容性，再看 UI。
 
+## 常见问题
+
+- **`tracks` 在涨、`images` 一直是 0，窗口全黑**：旧固件只有 1 个 channel 槽位，
+  且每帧先发 track，后面的 image `try_send` 永远失败。更新到包含
+  `fix(monitor): stop dropping every image packet` 的版本，并重启监控程序。
+- **有 `images` 但画面全黑**：镜头盖、曝光/彩条未开，或目标场景太暗；先用
+  `--features 'telemetry self-test'` 的彩条确认链路。
+- **CRC 错误/花屏**：确认两端都是 921600 8N1、共地；CH340 在高波特率下不稳定时
+  把固件 `BAUD` 和 PC `--baud` 一起降到 460800。
+
 ## 当前限制
 
 - 预览是 80×60 灰度、约 5 fps，不是全分辨率视频；用于调参/验收足够，不用于演示视频录制。
-- 需要板载 USB-UART 口和电脑的串口权限（Linux 把用户加入 `dialout`）。
-- 当前板子只接原生 USB/JTAG（`/dev/ttyACM0`），未接板载 USB-UART；Sprint 1 的真实串口联调尚未执行，`--demo`/`--self-test` 已通过。
+- 需要板载 USB-UART 口和电脑的串口权限（Linux 把用户加入 `dialout`/`uucp`）。
+- 已用 CH340 `/dev/ttyUSB0` 做 12 s smoke：**21 images + 101 tracks，CRC 0**；
+  Sprint 1 的 30 分钟稳定性/延迟验收尚未执行。
 - 监控包可能被丢弃；丢包不会影响 H7 结果和跟踪状态。
