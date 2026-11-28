@@ -1,0 +1,39 @@
+name: ESP32-S3 Rust
+
+on:
+  push:
+    paths:
+      - 'Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/**'
+      - '.github/workflows/esp32s3-rust.yml'
+  pull_request:
+    paths:
+      - 'Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/**'
+      - '.github/workflows/esp32s3-rust.yml'
+  workflow_dispatch:
+
+jobs:
+  checks:
+    name: Build, test and lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Xtensa Rust
+        uses: esp-rs/xtensa-toolchain@v1.5
+        with:
+          default: true
+          buildtargets: esp32s3
+          ldproxy: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust -> target'
+      - name: Build firmware
+        run: cargo build --release
+      - name: Host tests
+        run: cargo test -p kipts-tracker-core --target x86_64-unknown-linux-gnu -Zbuild-std=
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --release -p kipts-esp32s3 --all-features --no-deps -- -D warnings
