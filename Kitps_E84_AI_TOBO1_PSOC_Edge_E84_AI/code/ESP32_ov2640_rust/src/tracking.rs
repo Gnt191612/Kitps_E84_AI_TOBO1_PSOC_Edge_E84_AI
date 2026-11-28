@@ -169,6 +169,12 @@ pub async fn tracking_task(
 
         #[cfg(feature = "telemetry")]
         if let Some(sender) = telemetry.as_ref() {
+            // Queue the large preview first. If the one-slot queue was busy
+            // with a previous track packet, sending track first would make
+            // every image `try_send` fail and the PC stayed black.
+            if total_frames.is_multiple_of(telemetry::IMAGE_EVERY) {
+                telemetry::send_image(sender, gray, total_frames as u16);
+            }
             telemetry::send_track(
                 sender,
                 &tracker,
@@ -177,9 +183,6 @@ pub async fn tracking_task(
                 last_fps_x10,
                 total_frames as u16,
             );
-            if total_frames.is_multiple_of(telemetry::IMAGE_EVERY) {
-                telemetry::send_image(sender, gray, total_frames as u16);
-            }
         }
 
         if state != TrackState::Idle {

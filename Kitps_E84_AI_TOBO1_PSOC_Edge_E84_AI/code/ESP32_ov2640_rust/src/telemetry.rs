@@ -47,9 +47,11 @@ const TRACK_PACKET_LEN: usize = HEADER_LEN + TRACK_PAYLOAD_LEN + CRC_LEN;
 /// Send an image preview every N processed frames (5 fps at the normal 25 fps).
 pub const IMAGE_EVERY: u32 = 5;
 
-pub type MonitorChannel = Channel<CriticalSectionRawMutex, TelemetryPacket, 1>;
-pub type MonitorSender = Sender<'static, CriticalSectionRawMutex, TelemetryPacket, 1>;
-pub type MonitorReceiver = Receiver<'static, CriticalSectionRawMutex, TelemetryPacket, 1>;
+// Two slots: one preview plus one small track packet. The preview is queued
+// before the track packet so a full channel can never starve the image stream.
+pub type MonitorChannel = Channel<CriticalSectionRawMutex, TelemetryPacket, 2>;
+pub type MonitorSender = Sender<'static, CriticalSectionRawMutex, TelemetryPacket, 2>;
+pub type MonitorReceiver = Receiver<'static, CriticalSectionRawMutex, TelemetryPacket, 2>;
 
 static CHANNEL: StaticCell<MonitorChannel> = StaticCell::new();
 
