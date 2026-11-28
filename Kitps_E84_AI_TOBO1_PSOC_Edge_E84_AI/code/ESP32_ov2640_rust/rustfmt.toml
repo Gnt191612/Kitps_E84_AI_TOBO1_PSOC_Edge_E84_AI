@@ -1,0 +1,3 @@
+# Keep the vendored camera driver close to upstream; only the patches listed in
+# vendor/esp32s3-cam-async/VENDORED.md should differ from the released source.
+ignore = ["vendor/"]

@@ -1,0 +1,43 @@
+# Vendored copy of esp32s3-cam-async 0.1.0 (MIT OR Apache-2.0).
+#
+# Upstream: https://github.com/cbruiz/esp32s3-cam-async
+#
+# This copy is patched for esp-hal 1.2.x; see VENDORED.md for the exact
+# changes. The package keeps the upstream name so the source diff stays small.
+[package]
+name = "esp32s3-cam-async"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95.0"
+authors = ["Carlos Barrales Ruiz <cbruiz@gmail.com>"]
+description = "Async LCD-CAM DMA camera driver for ESP32-S3 with optional built-in capture state machine"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/cbruiz/esp32s3-cam-async"
+homepage = "https://github.com/cbruiz/esp32s3-cam-async"
+documentation = "https://docs.rs/esp32s3-cam-async"
+readme = "README.md"
+keywords = ["esp32s3", "camera", "async", "embedded", "dma"]
+categories = ["embedded", "hardware-support", "no-std", "asynchronous"]
+build = "build.rs"
+
+[lib]
+name = "esp32s3_cam_async"
+path = "src/lib.rs"
+
+[features]
+default = ["ov2640"]
+defmt = ["dep:defmt", "esp-hal/defmt"]
+jfif = []
+ov2640 = ["dep:embedded-hal"]
+psram_dma = []
+
+[dependencies]
+defmt = { version = "1.2", optional = true }
+embassy-time = "0.5"
+embedded-hal = { version = "1.0", optional = true }
+esp-hal = { version = "1.2", features = [
+  "unstable",
+  "rt",
+  "critical-section",
+  "esp32s3",
+] }
