@@ -17,6 +17,8 @@ use kipts_tracker_core::vision::{IMAGE_PIXELS, RGB565_FRAME_BYTES, rgb565_to_gra
 
 use crate::board::Role;
 use crate::camera::{self, CameraParts, STREAM_SIZE};
+#[cfg(feature = "telemetry")]
+use crate::telemetry::{self, MonitorSender};
 use crate::uart_link::CommandReceiver;
 
 /// Periodic diagnostic interval (frames or wall time, whichever comes first).
@@ -33,6 +35,8 @@ pub struct TrackingResources {
     pub grad: &'static mut [u8; IMAGE_PIXELS],
     pub chunk: &'static mut [u8; STREAM_SIZE],
     pub role: Role,
+    #[cfg(feature = "telemetry")]
+    pub telemetry: Option<MonitorSender>,
 }
 
 /// Main camera/tracking task.
@@ -44,12 +48,15 @@ pub async fn tracking_task(
     commands: CommandReceiver,
     resources: TrackingResources,
 ) {
+    #[cfg(feature = "telemetry")]
+    let telemetry = resources.telemetry;
     let TrackingResources {
         rgb,
         gray,
         grad,
         chunk,
         role,
+        ..
     } = resources;
     info!("tracking task start (board {})", role.name());
 
@@ -68,6 +75,8 @@ pub async fn tracking_task(
     let mut window_start = Instant::now();
     let mut proc_sum_us = 0u64;
     let mut proc_max_us = 0u64;
+    #[cfg(feature = "telemetry")]
+    let mut last_fps_x10 = 0u16;
 
     info!("tracking pipeline ready; waiting for H7 commands");
 
@@ -158,6 +167,21 @@ pub async fn tracking_task(
         proc_sum_us = proc_sum_us.saturating_add(elapsed_us);
         proc_max_us = proc_max_us.max(elapsed_us);
 
+        #[cfg(feature = "telemetry")]
+        if let Some(sender) = telemetry.as_ref() {
+            telemetry::send_track(
+                sender,
+                &tracker,
+                state,
+                elapsed_us.min(u64::from(u32::MAX)) as u32,
+                last_fps_x10,
+                total_frames as u16,
+            );
+            if total_frames.is_multiple_of(telemetry::IMAGE_EVERY) {
+                telemetry::send_image(sender, gray, total_frames as u16);
+            }
+        }
+
         if state != TrackState::Idle {
             let output = tracker.output();
             let result = TrackResult {
@@ -203,6 +227,10 @@ pub async fn tracking_task(
                 avg_proc,
                 proc_max_us
             );
+            #[cfg(feature = "telemetry")]
+            {
+                last_fps_x10 = (fps_tenths.min(u64::from(u16::MAX))) as u16;
+            }
             window_frames = 0;
             proc_sum_us = 0;
             proc_max_us = 0;

@@ -171,6 +171,25 @@ impl Tracker {
         self.last_match_px
     }
 
+    /// Pixel rectangles of the active 16x16 templates, for host-side monitoring.
+    ///
+    /// Unused slots are `None`; an idle or lost tracker may still expose the
+    /// last model so the PC can show where the templates were.
+    pub fn roi_rects(&self) -> [Option<Rect>; ROI_MAX] {
+        let mut rects = [None; ROI_MAX];
+        if let Some(model) = &self.model {
+            for i in 0..model.roi_count {
+                rects[i] = Some(Rect::new(
+                    model.rois[i].x,
+                    model.rois[i].y,
+                    ROI_SIZE as i32,
+                    ROI_SIZE as i32,
+                ));
+            }
+        }
+        rects
+    }
+
     /// Result snapshot, including the most recent PID outputs.
     pub fn output(&self) -> TrackerOutput {
         let (pan, tilt) = self.pid.output();

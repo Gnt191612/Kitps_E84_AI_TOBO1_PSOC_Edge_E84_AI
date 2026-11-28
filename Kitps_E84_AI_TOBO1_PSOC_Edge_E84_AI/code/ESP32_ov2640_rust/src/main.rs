@@ -21,6 +21,8 @@ mod board;
 mod camera;
 #[cfg(feature = "self-test")]
 mod self_test;
+#[cfg(feature = "telemetry")]
+mod telemetry;
 mod tracking;
 mod uart_link;
 
@@ -134,6 +136,9 @@ fn main() -> ! {
     let chunk = CAMERA_CHUNK.take();
     let executor = EXECUTOR.init(Executor::new());
     executor.run(|spawner| {
+        #[cfg(feature = "telemetry")]
+        let telemetry = telemetry::init(peripherals.UART0, peripherals.GPIO43, spawner);
+
         #[cfg(feature = "self-test")]
         spawner.spawn(self_test::task(command_sender).unwrap());
         spawner.spawn(uart_link::rx_task(uart.rx, command_sender).unwrap());
@@ -148,6 +153,8 @@ fn main() -> ! {
                     grad,
                     chunk,
                     role,
+                    #[cfg(feature = "telemetry")]
+                    telemetry,
                 },
             )
             .unwrap(),

@@ -1,4 +1,5 @@
 # Async task futures and camera bring-up futures live in the embassy task pool,
-# not on the call stack. 4 KiB still catches genuinely large synchronous frames
-# without failing on the 1-2 KiB async state machines.
-stack-size-threshold = 4096
+# not on the call stack. The telemetry feature adds one 4.8 KiB preview packet;
+# 6 KiB still catches genuinely large synchronous frames without failing on
+# these bounded diagnostic buffers.
+stack-size-threshold = 6144
