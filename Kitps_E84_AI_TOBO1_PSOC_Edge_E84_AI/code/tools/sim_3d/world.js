@@ -25,7 +25,7 @@
     wallIncidence: { v: 55, min: 20, max: 90, step: 5, unit: '°', label: '墙面最大入射角', why: '斜着打到墙，回波反射走了，估计值' },
     deviceEcho: { v: 0.7, min: 0, max: 1, step: 0.05, unit: '', label: '自身装置回波率', why: 'ESP32 云台和立柱离雷达只有约 28 cm。泡沫吸声、物体小，回波时有时无，估计值，上板要测' },
     falseEcho: { v: 0.002, min: 0, max: 0.05, step: 0.001, unit: '', label: '杂散回波率', why: '估计值' },
-    servoSpeed: { v: 400, min: 60, max: 600, step: 20, unit: '°/s', label: '舵机速度', why: 'SG90 标称约 500°/s，带载未测' },
+    servoSpeed: { v: 400, min: 60, max: 600, step: 20, unit: '°/s', label: '舵机速度', why: '按 9g 舵机标称约 500°/s 估；SER0046（水平）、FS90MG（俯仰）带载未测' },
     mountErr: { v: 0, min: 0, max: 8, step: 0.5, unit: '°', label: '舵机零位误差', why: '未标定时每只舵机随机偏差的上限' },
     fps: { v: 25, min: 5, max: 40, step: 1, unit: 'fps', label: 'ESP32 帧率', why: '设计目标 ≥25，未实测' },
     ctrlGain: { v: 1, min: 0.2, max: 8, step: 0.2, unit: '倍', label: 'ESP32 闭环增益', why: '1 倍等于当前固件的 PID 参数（0.2 倍是改之前的值）；仿真没有建模振荡，大增益要上板确认，试好后要改 closed_loop.c 和 H7 的死区' },
@@ -36,8 +36,8 @@
     inferMs: { v: 60, min: 20, max: 500, step: 10, unit: 'ms', label: '84E 每帧耗时', why: '边扫描边跟踪时每帧回传一次。指标是推理 ≤50 ms，加上模板匹配和串口未实测' },
     humanRecall: { v: 0.925, min: 0.3, max: 1, step: 0.005, unit: '', label: '84E 识别出人的概率', why: '模型 v2 按场景留出，漏检 7.5%，未实拍' },
     falsePositive: { v: 0.076, min: 0, max: 0.5, step: 0.004, unit: '', label: '84E 误报率', why: '模型 v2 按场景留出 7.6%，未实拍' },
-    powerLimitA: { v: 3, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '电源可供电流', why: '3 A 是方案要求的下限，不是实测值。蓝色 USB 升压板规格未知，按实测填' },
-    servoMoveA: { v: 0.25, min: 0.05, max: 0.8, step: 0.01, unit: 'A', label: '舵机转动电流', why: 'SG90 轻载经验值，未实测' },
+    powerLimitA: { v: 3, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '电源可供电流', why: '舵机专用充电宝（东华崛 10000 mAh 不休眠款）标 5V⎓3A，不是实测值。到货后用 USB 电流表测了再填' },
+    servoMoveA: { v: 0.25, min: 0.05, max: 0.8, step: 0.01, unit: 'A', label: '舵机转动电流', why: '9g 舵机轻载经验值；SER0046、FS90MG 未实测' },
     servoSurgeA: { v: 0.8, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: '飞特 FS90MG 标称堵转 800 mA，DFRobot 270° 舵机没查到，按相同估计，未实测' },
     servoHoldA: { v: 0.03, min: 0, max: 0.3, step: 0.01, unit: 'A', label: '舵机保持电流', why: '静止保持位置时，云台有偏心负载会更大，未实测' },
     uartDelay: { v: 3, min: 0, max: 40, step: 1, unit: 'ms', label: '串口延时', why: '按帧长和波特率估算' },
@@ -50,7 +50,7 @@
   };
   // 舵机电源经过的路径。电阻是经验估计（面包板触点和杜邦线），未实测
   var POWER_PATHS = {
-    drv: { label: 'PCA9685 驱动板（方案）', ohm: 0.15, ratedA: 5, why: '舵机电流从充电宝经 USB 转端子线进驱动板 V+，信号由驱动板产生（WIRING.md 第 7 节）。USB 线细，电阻按 0.15 Ω 估' },
+    drv: { label: 'PCA9685 驱动板（方案）', ohm: 0.15, ratedA: 5, why: '舵机电流从充电宝经 USB 转端子线进驱动板 V+，信号由驱动板产生（WIRING.md 第 7 节）。选 0.75 平方全铜线，电阻主要在 USB 插头触点，按 0.15 Ω 估' },
     bb: { label: '面包板（对比，不采用）', ohm: 0.5, ratedA: 1.0, why: '舵机电流走面包板电源轨和杜邦线，只用来对比' }
   };
   // 外观：靠墙设备占的深度（cm）和门的位置。场景路线不能穿过它们，test_live_sim.js 会检查

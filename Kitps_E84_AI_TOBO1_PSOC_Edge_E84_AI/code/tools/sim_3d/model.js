@@ -176,10 +176,10 @@ window.Sim3DModel = (function () {
     return this.pins[id];
   };
 
-  /* ---------- SG90 舵机 ---------- */
+  /* ---------- 9g 舵机（2026-11-29 选定：水平 DFRobot SER0046 270°，蓝色；俯仰飞特 FS90MG 180°，黑色）。外形都按 9g 舵机画 ---------- */
   function servo(parent, reg, id, name, wireDir) {
     var g = new T.Group(); parent.add(g);
-    var blue = std(0x2a58b0, 0.55);
+    var blue = std(/T$/.test(id) ? 0x24262b : 0x2a58b0, 0.55);   // id 以 T 结尾的是俯仰舵机
     box(g, 2.28, 1.22, 2.25, blue, 0, 0, 1.125);
     box(g, 3.2, 1.22, 0.24, blue, 0, 0, 1.75);   // 安装耳
     var stk = new T.Mesh(new T.PlaneGeometry(1.7, 1.2), std(0x1b2030, 0.6));
@@ -477,21 +477,23 @@ window.Sim3DModel = (function () {
     return g;
   }
 
-  // 给开发板供电的充电宝。外形示意；按两只、每只两口画，实际数量、型号和容量未知
-  function powerBank(parent, reg, renderer, prefix, title, ports) {
+  // 充电宝，外形示意。2026-11-29 选定 3 只（WIRING.md 第 7 节）：开发板两只各带两块板（百创鑫 20000 mAh 22.5W），
+  // 舵机一只（东华崛 10000 mAh 5V3A 不休眠款）。model 是型号，note 是 USB 口的说明
+  function powerBank(parent, reg, renderer, prefix, title, ports, model, note) {
     var g = new T.Group(); parent.add(g);
     box(g, 14, 7, 1.6, std(0x23272d, 0.55), 0, 0, 0.8);
     var top = new T.Group(); top.position.z = 1.61; g.add(top);
     pcb(top, 13.4, 6.4, '#2b3038', function (s) {
-      s.text(-1, 0.5, '充电宝', 0.42, '#e8e8e4', 'center', 0, true);
-      s.text(-1, -0.7, title, 0.26, '#9aa3ad', 'center', 0, false);
+      s.text(-1, 1.0, '充电宝', 0.42, '#e8e8e4', 'center', 0, true);
+      s.text(-1, -0.15, title, 0.26, '#9aa3ad', 'center', 0, false);
+      if (model) s.text(-1, -1.1, model, 0.22, '#9aa3ad', 'center', 0, false);
     }, renderer);
     ports.forEach(function (q) {
       // USB-A 母口：金属外壳嵌在侧面，里面一条塑料舌片
       box(g, 0.5, 1.3, 0.58, METAL, 6.78, q[1], 0.8, false);
       box(g, 0.04, 1.14, 0.44, BLACK, 7.02, q[1], 0.8, false);
       box(g, 0.06, 1.0, 0.16, std(0x2a63c8, 0.5), 7.03, q[1], 0.86, false);
-      reg.pin(g, prefix + '.' + q[0], 7.0, q[1], [1, 0, 0], USB_A_LEN, 'USB-A 母口 ' + q[0], { z: 0.8, noBase: true, noPin: true, note: 'USB-A 母口，插充电线的 USB-A 公头。电流小时部分充电宝会自动断电，上板要试' });
+      reg.pin(g, prefix + '.' + q[0], 7.0, q[1], [1, 0, 0], USB_A_LEN, 'USB-A 母口 ' + q[0], { z: 0.8, noBase: true, noPin: true, note: note || 'USB-A 母口，插充电线的 USB-A 公头。电流小时部分充电宝会自动断电，上板要试' });
     });
     return g;
   }
@@ -536,10 +538,11 @@ window.Sim3DModel = (function () {
   }
 
   /* ---------- 可转动的云台（2026-11-26 起用成品支架代替泡沫块，见 WIRING.md 第 4 节） ---------- */
-  // ESP32：9g 尼龙二自由度云台（黑色）；84E：铝合金 U 型舵机支架加亚克力转接板（银色）。尺寸按常见商品估计。
+  // 三个云台都是 9g 尼龙二自由度云台（黑色，SG/MG90s 通用）。84E 板大，在安装板上加一块亚克力转接板（2026-11-29：
+  //   淘宝上找不到适配 9g 舵机的铝合金 U 型支架，改用同款尼龙云台；装好后若晃得厉害再换大舵机）。尺寸按常见商品估计。
   //   水平舵机竖放在底座支架里，转轴朝上，上面装转盘；俯仰舵机侧立在转盘上，转轴水平朝左；
   //   U 型叉架一边接俯仰舵盘，一边是对面的转轴，前面是安装板；开发板用尼龙柱固定在安装板前面。
-  // opt：metal 是否金属件；plate [宽, 高] 安装板；standoff 尼龙柱长度；mountZ 板中心比俯仰轴高多少；
+  // opt：metal 是否金属件；acrylic 安装板是否画成亚克力转接板；plate [宽, 高] 安装板；standoff 尼龙柱长度；mountZ 板中心比俯仰轴高多少；
   //      lens 镜头在开发板本地坐标里的位置（板 x 右、y 上、z 朝外）
   var TILT_AXIS = { x: -1.4, z: 2.05 };   // 俯仰轴在转盘坐标里的位置（转盘原点 = 水平舵机轴顶）
   function gimbal(parent, reg, key, name, renderer, opt) {
@@ -566,7 +569,7 @@ window.Sim3DModel = (function () {
     var arm = 3.1;
     [-0.1, arm].forEach(function (x) { box(tilt, 0.15, 1.7, 0.9, mat, x, 0.75, 0); });
     var pw = opt.plate[0], ph = opt.plate[1], cx = arm / 2 - 0.05;
-    box(tilt, pw, 0.25, ph, opt.metal ? std(0xcfe8f5, 0.15) : mat, cx, 1.6, opt.mountZ);
+    box(tilt, pw, 0.25, ph, (opt.metal || opt.acrylic) ? std(0xcfe8f5, 0.15) : mat, cx, 1.6, opt.mountZ);
     var so = opt.standoff;
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) {
       box(tilt, 0.22, so, 0.22, std(0xf2f2ee, 0.6), cx + s[0] * (opt.board[0] / 2 - 0.3), 1.72 + so / 2, opt.mountZ + s[1] * (opt.board[1] / 2 - 0.3));
@@ -598,17 +601,19 @@ window.Sim3DModel = (function () {
     // 按照片放在雷达旁边，USB 插头朝外
     var pca = pcaBoard(scene, reg, renderer); pca.position.set(11, -11, 0.3); R.parts.PCA = pca;
     var hub = usbSource(scene, reg, renderer, 'HUB', '电脑（看日志）', ['TTL'], '只给 USB-TTL 用，看日志和发命令'); hub.position.set(-7, -19.5, 0); R.parts.HUB = hub;
-    var bank = powerBank(scene, reg, renderer, 'BANK', 'ESP32 供电', [['A', 1.5], ['B', -1.5]]); bank.position.set(10, 10, 0); bank.rotation.z = -Math.PI / 2; R.parts.BANK = bank;
-    var bank2 = powerBank(scene, reg, renderer, 'BANK2', 'H7 / 84E 供电', [['H7', -1.5], ['E', 1.5]]); bank2.position.set(14.5, -21, -0.5); bank2.rotation.z = Math.PI; R.parts.BANK2 = bank2;
-    var chg = powerBank(scene, reg, renderer, 'CHG', '舵机专用', [['S', 0]]); chg.position.set(27, -12, -0.5); chg.rotation.z = Math.PI; R.parts.CHG = chg;
+    var boardNote = 'USB-A 母口，插充电线的 USB-A 公头。一只充电宝带两块板（合计约 0.5 A 以上，估计），一般不会自动断电；上板空放 2 分钟确认。两个口要能同时输出';
+    var bank = powerBank(scene, reg, renderer, 'BANK', 'ESP32 供电', [['A', 1.5], ['B', -1.5]], '20000 mAh 22.5W', boardNote); bank.position.set(10, 10, 0); bank.rotation.z = -Math.PI / 2; R.parts.BANK = bank;
+    var bank2 = powerBank(scene, reg, renderer, 'BANK2', 'H7 / 84E 供电', [['H7', -1.5], ['E', 1.5]], '20000 mAh 22.5W', boardNote); bank2.position.set(14.5, -21, -0.5); bank2.rotation.z = Math.PI; R.parts.BANK2 = bank2;
+    var chg = powerBank(scene, reg, renderer, 'CHG', '舵机专用', [['S', 0]], '10000 mAh 5V3A 不休眠',
+      '5V⎓3A 口（要单口 3 A），插 USB 转端子线（0.75 平方）。不休眠款：舵机静止时电流很小也不自动断电。不和开发板共用'); chg.position.set(27, -12, -0.5); chg.rotation.z = Math.PI; R.parts.CHG = chg;
 
     // ESP32-A / B：9g 尼龙云台，板子摄像头那头朝下；排针朝后，尼龙柱要留出杜邦线头的长度
     var espOpt = { metal: false, plate: [3.2, 2.4], board: [2.86, 6.1], standoff: 2.1, mountZ: 1.9, lens: [0, -2.2, 0.91] };
     var ga = gimbal(scene, reg, 'A', 'ESP32-A', renderer, espOpt), gb = gimbal(scene, reg, 'B', 'ESP32-B', renderer, espOpt);
     esp32(ga.mount, reg, 'A', renderer); esp32(gb.mount, reg, 'B', renderer);
     R.gimA = ga; R.gimB = gb;
-    // 84E：铝合金 U 型支架加亚克力转接板，立在两根亚克力立柱上
-    var ge = gimbal(scene, reg, 'E', '84E', renderer, { metal: true, plate: [7.6, 4.8], board: [7.2, 4.4], standoff: 1.0, mountZ: -1.25, lens: [-0.05, 1.25, 1.2] });
+    // 84E：同款尼龙云台加亚克力转接板，立在两根亚克力立柱上
+    var ge = gimbal(scene, reg, 'E', '84E', renderer, { metal: false, acrylic: true, plate: [7.6, 4.8], board: [7.2, 4.4], standoff: 1.0, mountZ: -1.25, lens: [-0.05, 1.25, 1.2] });
     var eb = e84(ge.mount, reg, renderer); R.gimE = ge;
     var post = new T.MeshPhysicalMaterial({ color: 0xcfe8f5, transparent: true, opacity: 0.55, roughness: 0.1 });
     R.posts = [box(scene, 0.5, 0.6, 1, post, 0, 0, 0), box(scene, 0.5, 0.6, 1, post, 0, 0, 0)];

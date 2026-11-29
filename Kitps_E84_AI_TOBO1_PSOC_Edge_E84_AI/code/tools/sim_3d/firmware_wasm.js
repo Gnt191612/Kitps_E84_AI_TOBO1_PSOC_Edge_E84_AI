@@ -1,6 +1,6 @@
 /* 由 sim_wasm/build_firmware.py 生成，不要手改。内容是编译好的 H7 固件。 */
 (function (root) {
-  var data = { sourceHash: "fef791319708431a", base64: [
+  var data = { sourceHash: "0c327a31040a8aaa", base64: [
 "AGFzbQEAAAABjwIoYAZ/fX19fX0AYAd/f319fX1/AGADf39/AX9gA39/fwBgAAF/YAJ/fwBgAAF9YAV/fX19fQBgAX8AYAR/fX1/AGABfwF/YAR/fn9/AX9g",
 "BH9/f38Bf2AAAGACf30AYAF/AX1gA399fwBgAn99AX1gA39/fwF9YAN/fX0AYAF9AGABfQF9YAN9fX8Bf2ACfX0AYAJ/fwF/YAZ/f319fX8AYAZ/f399fX8A",
 "YAV/f319fwBgAn19AX1gBn19fX1/fwBgCH19fX19fX9/AX9gBX99f39/AX9gB399fX9/f38AYAR/fX9/AGAFf39/f38AYAN/fn8BfmAFf39/f38Bf2ACfH8B",
