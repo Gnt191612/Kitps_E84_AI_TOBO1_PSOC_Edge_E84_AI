@@ -328,6 +328,22 @@ Real-scene p95 is unchanged. The synthetic gain comes mainly from the
 grayscale conversion. **P1 ROI-only grayscale is required** for a real p95
 win, rather than further shrinking the SAD window.
 
+### P1 result
+
+P1 implementation: <https://github.com/fulatin/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/pull/3>
+
+Same real textured scene, 8 s, both runs TRACKING with 202 track packets and
+CRC 0:
+
+| Firmware | Grayscale | p50 | p95 |
+|---|---|---:|---:|
+| P0 full frame | full | 4674 µs | 4742 µs |
+| P1 `roi-gray` | 3 × 48×48 bands | **2369 µs** | **2512 µs** |
+
+P1 meets the real-scene target: p50 **-49%**, p95 **-47%**. The full-frame
+fallback remains for model build, Lost/Relocking and pending re-acquire, so
+the worst case is the P0 cost rather than a correctness failure.
+
 ## References
 
 - Bolme et al., *Visual Object Tracking using Adaptive Correlation Filters*,
