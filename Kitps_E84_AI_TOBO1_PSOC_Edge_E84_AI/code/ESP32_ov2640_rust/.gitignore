@@ -24,3 +24,11 @@ target/
 
 # Ignore .DS_Store file in mac
 **/.DS_Store
+
+# Python caches from the host monitor tool
+__pycache__/
+*.pyc
+
+# The monitoring guide embeds this illustrative PNG; the repository root
+# ignores PNGs globally, so re-include this one explicitly.
+!docs/monitor-demo.png

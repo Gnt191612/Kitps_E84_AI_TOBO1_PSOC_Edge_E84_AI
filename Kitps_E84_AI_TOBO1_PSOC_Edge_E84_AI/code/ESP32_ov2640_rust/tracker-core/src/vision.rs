@@ -96,13 +96,51 @@ pub fn rgb565_to_gray(rgb: &[u8], gray: &mut [u8]) -> Result<(), VisionError> {
         return Err(VisionError::BufferTooSmall);
     }
     for (chunk, out) in rgb.chunks_exact(2).zip(gray.iter_mut()) {
-        let pixel = u16::from_le_bytes([chunk[0], chunk[1]]);
-        let r = ((pixel >> 8) & 0xF8) as u32;
-        let g = ((pixel >> 3) & 0xFC) as u32;
-        let b = ((pixel << 3) & 0xF8) as u32;
-        *out = ((77 * r + 150 * g + 29 * b) >> 8) as u8;
+        let pixel = u16::from_be_bytes([chunk[0], chunk[1]]);
+        *out = rgb565_pixel_to_gray(pixel);
     }
     Ok(())
+}
+
+/// Convert only the pixels inside `rect`.
+///
+/// This is used for the ROI-only grayscale path: the tracker only reads the
+/// search bands around the active templates, so converting the other 16k
+/// pixels is wasted work. The rectangle is clipped to the image.
+pub fn rgb565_to_gray_rect(rgb: &[u8], gray: &mut [u8], rect: Rect) -> Result<(), VisionError> {
+    if rgb.len() < RGB565_FRAME_BYTES || gray.len() < IMAGE_PIXELS {
+        return Err(VisionError::BufferTooSmall);
+    }
+    let x0 = rect.x.max(0).min(IMAGE_WIDTH as i32);
+    let y0 = rect.y.max(0).min(IMAGE_HEIGHT as i32);
+    let x1 = (rect.x + rect.w).max(0).min(IMAGE_WIDTH as i32);
+    let y1 = (rect.y + rect.h).max(0).min(IMAGE_HEIGHT as i32);
+    if x1 <= x0 || y1 <= y0 {
+        return Ok(());
+    }
+
+    for y in y0..y1 {
+        let row_start = (y as usize * IMAGE_WIDTH + x0 as usize) * 2;
+        let row_end = (y as usize * IMAGE_WIDTH + x1 as usize) * 2;
+        let gray_start = y as usize * IMAGE_WIDTH + x0 as usize;
+        for (out, chunk) in gray[gray_start..gray_start + (x1 - x0) as usize]
+            .iter_mut()
+            .zip(rgb[row_start..row_end].chunks_exact(2))
+        {
+            *out = rgb565_pixel_to_gray(u16::from_be_bytes([chunk[0], chunk[1]]));
+        }
+    }
+    Ok(())
+}
+
+#[inline]
+fn rgb565_pixel_to_gray(pixel: u16) -> u8 {
+    // The OV2640/DVP path emits the RGB565 high byte first. This also matches
+    // the PC colour preview decoder.
+    let r = ((pixel >> 8) & 0xF8) as u32;
+    let g = ((pixel >> 3) & 0xFC) as u32;
+    let b = ((pixel << 3) & 0xF8) as u32;
+    ((77 * r + 150 * g + 29 * b) >> 8) as u8
 }
 
 /// Full-frame Sobel gradient magnitude, `|gx| + |gy|`, clamped to 255.
@@ -308,9 +346,10 @@ fn patch_sad(gray: &[u8], x: i32, y: i32, template: &[u8; ROI_AREA], limit: u32)
     for row in 0..ROI_SIZE {
         let src = (y + row) * IMAGE_WIDTH + x;
         let tpl = row * ROI_SIZE;
-        for col in 0..ROI_SIZE {
-            let difference = i32::from(gray[src + col]) - i32::from(template[tpl + col]);
-            sad += difference.unsigned_abs();
+        let src_row = &gray[src..src + ROI_SIZE];
+        let tpl_row = &template[tpl..tpl + ROI_SIZE];
+        for (&a, &b) in src_row.iter().zip(tpl_row) {
+            sad += u32::from(a.abs_diff(b));
         }
         if sad >= limit {
             return sad;
@@ -360,6 +399,9 @@ pub fn search_patch(
                 best = sad;
                 best_x = x;
                 best_y = y;
+                if best == 0 {
+                    return Ok((0.0, best_x, best_y));
+                }
             }
             x += step;
         }
@@ -396,18 +438,40 @@ mod tests {
     fn grayscale_conversion_known_values() {
         // Pure red (R=31, G=0, B=0) in RGB565.
         let mut rgb = [0u8; RGB565_FRAME_BYTES];
-        rgb[0] = 0x00;
-        rgb[1] = 0xF8;
+        rgb[0] = 0xF8;
+        rgb[1] = 0x00;
         let mut gray = [0u8; IMAGE_PIXELS];
         rgb565_to_gray(&rgb, &mut gray).unwrap();
         // r=248, g=0, b=0 -> (77*248)>>8 = 74
         assert_eq!(gray[0], 74);
 
-        rgb[0] = 0xE0;
-        rgb[1] = 0x07; // green
+        rgb[0] = 0x07;
+        rgb[1] = 0xE0; // green
         rgb565_to_gray(&rgb, &mut gray).unwrap();
         // g=252 -> (150*252)>>8 = 147
         assert_eq!(gray[0], 147);
+    }
+
+    #[test]
+    fn grayscale_rect_matches_full_frame() {
+        let mut rgb = [0u8; RGB565_FRAME_BYTES];
+        for (index, byte) in rgb.iter_mut().enumerate() {
+            *byte = (index * 7 + 3) as u8;
+        }
+        let mut full = [0u8; IMAGE_PIXELS];
+        rgb565_to_gray(&rgb, &mut full).unwrap();
+
+        let rect = Rect::new(20, 30, 20, 20);
+        let mut partial = [0u8; IMAGE_PIXELS];
+        rgb565_to_gray_rect(&rgb, &mut partial, rect).unwrap();
+
+        for y in 30..50 {
+            for x in 20..40 {
+                assert_eq!(full[y * IMAGE_WIDTH + x], partial[y * IMAGE_WIDTH + x]);
+            }
+        }
+        assert_eq!(partial[0], 0);
+        assert_eq!(partial[IMAGE_PIXELS - 1], 0);
     }
 
     #[test]

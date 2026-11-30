@@ -1,4 +1,5 @@
 # Async task futures and camera bring-up futures live in the embassy task pool,
-# not on the call stack. 4 KiB still catches genuinely large synchronous frames
-# without failing on the 1-2 KiB async state machines.
-stack-size-threshold = 4096
+# not on the call stack. USB colour preview adds one 38.4 KiB inline packet;
+# 40 KiB still catches genuinely large synchronous frames while allowing these
+# bounded diagnostic buffers.
+stack-size-threshold = 40960

@@ -53,6 +53,49 @@ frames=... fps=... state=tracking ... lost=false
 彩条是重复图案，模板可能在竖直方向缓慢漂移，但 `state` 应保持 `tracking`。
 生产构建不会打开彩条。
 
+### 电脑实时预览（开发调试）
+
+启用 `telemetry` feature 后，固件通过 UART0（板载 USB-UART 口，GPIO43）以
+921600 8N1 发送 80×60 灰度预览（约 5 fps）和逐帧跟踪元数据；H7 的 UART1
+链路不受影响。电脑端用 Tkinter 显示画面、ROI、结果和状态：
+
+```bash
+python3 -m pip install -r tools/monitor/requirements.txt
+python3 tools/monitor/monitor.py --port /dev/ttyUSB0   # Windows: COMx
+
+# 无硬件先看 UI/协议
+python3 tools/monitor/monitor.py --demo
+```
+
+固件侧：
+
+```bash
+# 无 H7：Idle 状态也持续预览真实相机（80x60，约 5 fps）
+cargo run --release --features idle-preview
+
+# 更高画质：160x120 全灰度，约 2.5 fps
+cargo run --release --features 'idle-preview preview-hires'
+
+# USB Serial/JTAG CDC：160x120，约 12.5 fps（推荐）
+cargo run --release --features 'idle-preview preview-hires telemetry-usb'
+
+# 彩色 + 默认 TRACK（真实相机，3 秒后全图找纹理）
+cargo run --release --features 'idle-preview preview-color preview-track'
+
+# 彩条 + TRACK（保证能看到跟踪效果）
+cargo run --release --features 'idle-preview preview-color preview-track self-test'
+
+# P1 ROI-only 灰度（真实场景 p95 约 -47%）
+cargo run --release --features 'idle-preview preview-color preview-track roi-gray'
+
+# 有自检：3 秒后注入 TRACK 并打开彩条
+cargo run --release --features 'idle-preview self-test'
+```
+
+`idle-preview` 隐含 `telemetry`；Idle 时发送 `state=0` 状态包，PC 会隐藏 ROI/
+结果叠加，只显示相机画面。监控是 best-effort：预览被丢弃不会阻塞跟踪。协议、
+带宽预算和敏捷 Sprint 计划见 [`docs/MONITORING.md`](docs/MONITORING.md)。
+
 ### 主机测试
 
 ```bash

@@ -113,6 +113,25 @@ cargo test-host                # 主机协议/跟踪测试
 接线、协议、验证状态和 C→Rust 对照见该目录的 `README.md`，合并计划见
 `docs/INTEGRATION.md`。
 
+#### 电脑实时预览（开发调试，Sprint 0）
+
+Rust 固件的 `telemetry` feature 通过板载 USB-UART 口（UART0/GPIO43，921600）
+发送 80×60 灰度预览和逐帧跟踪元数据，不影响 H7 的 UART1：
+
+```bash
+python3 -m pip install -r Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/tools/monitor/requirements.txt
+python3 Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/tools/monitor/monitor.py --port /dev/ttyUSB0
+```
+
+无 H7 时用 `--features idle-preview` 烧录，空闲状态也会显示真实相机；加
+`self-test` 则先看 3 秒空闲预览，随后进入彩条跟踪。需要更清晰可加
+`preview-hires`（160×120，约 2.5 fps）；推荐再加 `telemetry-usb`，通过原生
+USB CDC 到约 12.5 fps。彩色用 `preview-color`，自动 TRACK 效果用
+`preview-track`（真实相机全图找纹理；彩条 + TRACK 见 Rust README）。
+
+无硬件可用 `--demo` 查看界面；协议和敏捷计划见
+`code/ESP32_ov2640_rust/docs/MONITORING.md`。
+
 ### KIT_PSE84_AI
 
 只允许使用 `Workspace/PSOC_Edge_Machine_Learning_DEEPCRAFT_Deploy_Vision` 下的官方 CM33/CM55 多核工程。需要 ModusToolbox 3.7 或更高版本及 Machine Learning Pack，构建目标为 `APP_KIT_PSE84_AI`，DVP 摄像头需在 `proj_cm55/Makefile` 中配置为 `CAM_DVP`。

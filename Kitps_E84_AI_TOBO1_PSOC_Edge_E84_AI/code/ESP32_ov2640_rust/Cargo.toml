@@ -16,6 +16,28 @@ path = "./src/main.rs"
 # Inject a synthetic TRACK command after boot so the camera/tracker can be
 # exercised without an H7 connected. Not enabled in production builds.
 self-test = []
+# Inject a TRACK command at boot on the real camera (no colour bar) so the
+# tracker overlay can be previewed without an H7 command source.
+preview-track = []
+# Stream a low-rate grayscale preview and tracking metadata over UART0 for the
+# host monitor (tools/monitor/monitor.py). Off in production.
+telemetry = []
+# Keep the 80x60 preview flowing while the tracker is Idle. `idle-preview`
+# enables `telemetry`; use it without `self-test` to see the real camera before
+# an H7 TRACK command arrives.
+idle-preview = ["telemetry"]
+# Send the full 160x120 grayscale frame (about 2.5 fps at 921600) instead of the
+# 80x60 thumbnail. Combine with telemetry or idle-preview.
+preview-hires = []
+# Use USB Serial/JTAG CDC instead of UART0. Requires the native USB port; the
+# CH340 UART can stay connected for flashing/logs. Implies telemetry.
+telemetry-usb = ["telemetry"]
+# Send RGB565 colour instead of grayscale over USB CDC. Implies 160x120 USB
+# telemetry; use with idle-preview for a live colour camera.
+preview-color = ["telemetry-usb", "preview-hires"]
+# P1: convert only the three search bands around the active ROIs instead of
+# the full 160x120 frame.
+roi-gray = []
 
 [dependencies]
 critical-section = "1.2.0"
@@ -23,6 +45,7 @@ defmt = "1.0.1"
 embassy-executor = { version = "0.10", features = ["executor-thread"] }
 embassy-sync = { version = "0.8", default-features = false }
 embassy-time = "0.5"
+embedded-io-async = "0.6"
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["defmt", "esp32s3"] }
 esp-hal = { version = "~1.2.2", features = [
   "critical-section",
