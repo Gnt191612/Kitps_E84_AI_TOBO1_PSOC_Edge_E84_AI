@@ -344,6 +344,11 @@ P1 meets the real-scene target: p50 **-49%**, p95 **-47%**. The full-frame
 fallback remains for model build, Lost/Relocking and pending re-acquire, so
 the worst case is the P0 cost rather than a correctness failure.
 
+30-minute P1 soak on a synthetic high-contrast target: 15,007 colour frames,
+45,026 track packets, all TRACKING, 0 LOST, 0 CRC/bad, proc p50/p95/max
+2869/2874/2874 µs. This validates stability and the sparse path; it is not a
+real-scene accuracy result.
+
 ## References
 
 - Bolme et al., *Visual Object Tracking using Adaptive Correlation Filters*,
