@@ -31,6 +31,20 @@ jobs:
           workspaces: 'Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust -> target'
       - name: Build firmware
         run: cargo build --release
+      - name: Build telemetry preview
+        run: cargo build --release --features telemetry
+      - name: Build idle preview
+        run: cargo build --release --features idle-preview
+      - name: Build hi-res preview
+        run: cargo build --release --features 'idle-preview preview-hires'
+      - name: Build USB telemetry
+        run: cargo build --release --features 'idle-preview preview-hires telemetry-usb'
+      - name: Build colour auto-track
+        run: cargo build --release --features 'idle-preview preview-color preview-track'
+      - name: Build ROI grayscale
+        run: cargo build --release --features 'idle-preview preview-color preview-track roi-gray'
+      - name: Monitor protocol self-test
+        run: python3 tools/monitor/monitor.py --self-test
       - name: Host tests
         run: cargo test -p kipts-tracker-core --target x86_64-unknown-linux-gnu -Zbuild-std=
       - name: Format
