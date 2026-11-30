@@ -288,6 +288,34 @@ Implementation does not start until these are answered:
 - The second risk is accuracy regression hidden by a faster frame rate; every
   P0/P1 change needs the recorded-sequence comparison.
 
+## 9. Confirmed decisions (2026-11-30)
+
+The following choices were confirmed before implementation:
+
+| Part | Decision |
+|---|---|
+| Matcher | SAD + prediction/search optimisation (keep SAD) |
+| P0 search | Predicted centre + adaptive radius + coarse-to-fine |
+| Grayscale | P0 full-frame; P1 ROI-only |
+| Byte order | Fix to big-endian and A/B |
+| Output filters | Kalman + mean running-sum + template-update gating |
+| Image filters | None; prioritise ROI-only grayscale in P1 |
+| SIMD | P0 pure Rust; re-evaluate `esp-dsp`/C/asm in P1 |
+| Acceptance | Lower p95 latency at 160×120 |
+
+P0 implementation: <https://github.com/fulatin/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/pull/2>
+
+On-target synthetic-texture A/B (RTT, 10 s, same camera and 25 fps):
+
+| Firmware | State | Frames | FPS | `proc_avg` | `proc_max` |
+|---|---|---:|---:|---:|---:|
+| Baseline `a7fed40` | TRACKING | 31 | 22.9 | 6664 µs | 8173 µs |
+| P0 | TRACKING | 31 | 24.4 | 4749 µs | 5164 µs |
+
+This is a search/early-exit microbenchmark, not a real-scene accuracy result.
+Both firmwares still lose a low-texture real scene, and the sensor colour-bar
+test pattern did not take effect in this setup.
+
 ## References
 
 - Bolme et al., *Visual Object Tracking using Adaptive Correlation Filters*,
