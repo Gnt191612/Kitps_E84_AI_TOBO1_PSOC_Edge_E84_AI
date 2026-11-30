@@ -38,6 +38,8 @@ preview-color = ["telemetry-usb", "preview-hires"]
 # P1: convert only the three search bands around the active ROIs instead of
 # the full 160x120 frame.
 roi-gray = []
+# P2: zero-mean normalized cross-correlation matcher (illumination robust).
+zncc = ["kipts-tracker-core/zncc"]
 
 [dependencies]
 critical-section = "1.2.0"

@@ -88,6 +88,9 @@ cargo run --release --features 'idle-preview preview-color preview-track self-te
 # P1 ROI-only 灰度（真实场景 p95 约 -47%）
 cargo run --release --features 'idle-preview preview-color preview-track roi-gray'
 
+# P2 ZNCC 匹配（抗亮度偏移，原型）
+cargo run --release --features 'idle-preview preview-color preview-track roi-gray zncc'
+
 # 有自检：3 秒后注入 TRACK 并打开彩条
 cargo run --release --features 'idle-preview self-test'
 ```

@@ -7,6 +7,7 @@ the packet parser can be developed without hardware.
 
     python3 tools/monitor/monitor.py --demo
     python3 tools/monitor/monitor.py --port /dev/ttyUSB0
+    python3 tools/monitor/monitor.py --port /dev/ttyACM0
     python3 tools/monitor/monitor.py --replay capture.bin
     python3 tools/monitor/monitor.py --self-test
 """
@@ -41,6 +42,22 @@ PREVIEW_W, PREVIEW_H = 80, 60
 TRACK_FMT = struct.Struct("<BBBBhhffffhhIH12h")
 TRACK_LEN = TRACK_FMT.size
 assert TRACK_LEN == 58, TRACK_LEN
+
+
+def auto_port() -> str | None:
+    """Pick the most likely telemetry port.
+
+    UART0 telemetry is exposed by the CH340 as ttyUSB0; USB CDC telemetry is
+    ttyACM0. Prefer ttyUSB0 when both exist because `telemetry` is the older
+    feature, but print a hint so the user can override it.
+    """
+    for candidate in ("/dev/ttyUSB0", "/dev/ttyACM0"):
+        if Path(candidate).exists():
+            return candidate
+    if list_ports:
+        for port in list_ports.comports():
+            return port.device
+    return None
 
 
 def crc16(data: bytes) -> int:
@@ -246,10 +263,21 @@ class SerialSource(Source):
         try:
             with serial.Serial(self.port, self.baud, timeout=0.1) as port:
                 print(f"opened {self.port} @ {self.baud}")
+                opened_at = time.monotonic()
+                bytes_seen = 0
                 while not self._stop.is_set():
                     chunk = port.read(4096)
                     if not chunk:
+                        if bytes_seen == 0 and time.monotonic() - opened_at > 3.0:
+                            print(
+                                "no telemetry yet: `telemetry` uses UART0/CH340 "
+                                "(/dev/ttyUSB0); `telemetry-usb` uses /dev/ttyACM0. "
+                                "Check the feature and --port.",
+                                file=sys.stderr,
+                            )
+                            opened_at = time.monotonic()
                         continue
+                    bytes_seen += len(chunk)
                     if self.record:
                         self.record.write(chunk)
                         self.record.flush()
@@ -490,7 +518,7 @@ def run_self_test() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", help="serial port, e.g. /dev/ttyUSB0 or COM5")
+    parser.add_argument("--port", help="serial port, e.g. /dev/ttyUSB0, /dev/ttyACM0, or auto")
     parser.add_argument("--baud", type=int, default=BAUD)
     parser.add_argument("--demo", action="store_true", help="synthetic moving target, no hardware")
     parser.add_argument("--replay", help="replay a raw telemetry capture")
@@ -502,13 +530,16 @@ def main() -> int:
     if args.self_test:
         return run_self_test()
 
-    if not args.demo and not args.replay and not args.port:
-        print("available serial ports:")
-        if list_ports:
-            for port in list_ports.comports():
-                print(f"  {port.device}: {port.description}")
-        print("use --port, --demo, or --replay")
-        return 2
+    if not args.demo and not args.replay and (not args.port or args.port == "auto"):
+        args.port = auto_port()
+        if not args.port:
+            print("available serial ports:")
+            if list_ports:
+                for port in list_ports.comports():
+                    print(f"  {port.device}: {port.description}")
+            print("use --port, --demo, or --replay")
+            return 2
+        print(f"auto-selected {args.port}; override with --port if needed")
 
     import tkinter as tk
 

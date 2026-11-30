@@ -55,9 +55,23 @@ cargo run --release --features 'idle-preview preview-color preview-track'
 # Guaranteed tracking demo: colour bar + TRACK
 cargo run --release --features 'idle-preview preview-color preview-track self-test'
 
+# ZNCC P2 prototype
+cargo run --release --features 'idle-preview preview-color preview-track roi-gray zncc'
+
 # Colour bar + injected TRACK for link/tracker testing
 cargo run --release --features 'idle-preview self-test'
 ```
+
+## 串口选择
+
+| 固件 feature | 传输 | monitor 端口 |
+|---|---|---|
+| `telemetry` | UART0 / CH340 | `/dev/ttyUSB0`（Windows `COMx`） |
+| `telemetry-usb` | 原生 USB CDC | `/dev/ttyACM0` |
+
+`preview-track,telemetry` 必须用 CH340 的 `/dev/ttyUSB0`；如果只接了原生 USB，
+改用 `preview-track,telemetry-usb` 并指定 `/dev/ttyACM0`。monitor 不传 `--port`
+时会自动选一个存在的端口，并在 3 秒没有数据时打印提示。
 
 `idle-preview` implies `telemetry`. It keeps sending an 80x60 preview while the
 tracker is Idle, with a `state=0` status packet so the UI hides ROI/result

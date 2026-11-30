@@ -14,9 +14,13 @@
 use crate::control::Pid;
 use crate::filter::{KalmanFilter, MeanFilter};
 use crate::math::{clamp_f32, clamp_i32, median_i32, round_i32};
+#[cfg(not(feature = "zncc"))]
+use crate::vision::search_patch;
+#[cfg(feature = "zncc")]
+use crate::vision::search_patch_zncc;
 use crate::vision::{
     IMAGE_HEIGHT, IMAGE_PIXELS, IMAGE_WIDTH, PIXEL_TO_MM, ROI_AREA, ROI_MAX, ROI_SIZE, Rect, Roi,
-    VisionError, copy_patch, gradient_magnitude, search_patch, select_rois,
+    VisionError, copy_patch, gradient_magnitude, select_rois,
 };
 
 /// Local search radius during normal tracking.
@@ -31,6 +35,9 @@ pub const TRACK_SEED_WIN_W: i32 = 64;
 pub const TRACK_SEED_WIN_H: i32 = 48;
 /// Maximum mean absolute difference for an accepted template match.
 pub const TRACK_MAD_MAX: f32 = 22.0;
+/// Minimum ZNCC score for an accepted template match (P2).
+#[cfg(feature = "zncc")]
+pub const TRACK_ZNCC_MIN: f32 = 0.60;
 /// A displacement more than this many pixels from the median is an outlier.
 pub const TRACK_OUTLIER_PX: i32 = 4;
 /// Consecutive failed frames before the tracker enters `Lost`.
@@ -589,10 +596,25 @@ fn match_frame(
         // Coarse step 2, then a ±1 refinement. For normal tracking this cuts
         // the candidate count roughly in half; the same path also handles the
         // larger re-acquire radii.
-        let (_, coarse_x, coarse_y) = search_patch(frame, template, search_x, search_y, radius, 2)?;
-        let (mad, best_x, best_y) = search_patch(frame, template, coarse_x, coarse_y, 1, 1)?;
+        #[cfg(feature = "zncc")]
+        let (score, best_x, best_y) = {
+            let (_, coarse_x, coarse_y) =
+                search_patch_zncc(frame, template, search_x, search_y, radius, 2)?;
+            search_patch_zncc(frame, template, coarse_x, coarse_y, 1, 1)?
+        };
+        #[cfg(not(feature = "zncc"))]
+        let (score, best_x, best_y) = {
+            let (_, coarse_x, coarse_y) =
+                search_patch(frame, template, search_x, search_y, radius, 2)?;
+            search_patch(frame, template, coarse_x, coarse_y, 1, 1)?
+        };
 
-        ok[i] = mad <= TRACK_MAD_MAX;
+        #[cfg(feature = "zncc")]
+        let accepted = score >= TRACK_ZNCC_MIN;
+        #[cfg(not(feature = "zncc"))]
+        let accepted = score <= TRACK_MAD_MAX;
+
+        ok[i] = accepted;
         next_x[i] = best_x;
         next_y[i] = best_y;
         dx[i] = best_x - roi.x;

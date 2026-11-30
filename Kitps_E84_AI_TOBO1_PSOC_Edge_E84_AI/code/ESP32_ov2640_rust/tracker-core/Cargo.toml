@@ -7,4 +7,8 @@ version = "0.1.0"
 [lib]
 path = "src/lib.rs"
 
+[features]
+zncc = []
+
 [dependencies]
+libm = "0.2"

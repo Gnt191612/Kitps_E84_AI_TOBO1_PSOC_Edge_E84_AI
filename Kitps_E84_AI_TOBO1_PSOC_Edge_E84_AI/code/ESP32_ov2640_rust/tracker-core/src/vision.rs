@@ -413,6 +413,97 @@ pub fn search_patch(
     Ok((best as f32 / ROI_AREA as f32, best_x, best_y))
 }
 
+/// ZNCC template search with the same coarse-to-fine contract as
+/// [`search_patch`]. Returns the normalized correlation in `[-1, 1]`.
+///
+/// This is the P2 illumination-robust matcher: unlike SAD, it subtracts the
+/// template and candidate means, so a global brightness offset does not change
+/// the score. It does not yet implement bounded partial correlation; the
+/// coarse pass plus the row-independent full score is the first P2 increment.
+#[cfg(feature = "zncc")]
+pub fn search_patch_zncc(
+    gray: &[u8],
+    template: &[u8; ROI_AREA],
+    x0: i32,
+    y0: i32,
+    radius: i32,
+    step: i32,
+) -> Result<(f32, i32, i32), VisionError> {
+    if gray.len() < IMAGE_PIXELS {
+        return Err(VisionError::BufferTooSmall);
+    }
+    let radius = radius.max(0);
+    let step = step.max(1);
+    let max_x = IMAGE_WIDTH as i32 - ROI_SIZE as i32;
+    let max_y = IMAGE_HEIGHT as i32 - ROI_SIZE as i32;
+    let xmin = clamp_i32(x0 - radius, 0, max_x);
+    let xmax = clamp_i32(x0 + radius, 0, max_x);
+    let ymin = clamp_i32(y0 - radius, 0, max_y);
+    let ymax = clamp_i32(y0 + radius, 0, max_y);
+    if xmin > xmax || ymin > ymax {
+        return Err(VisionError::SearchRange);
+    }
+
+    let n = ROI_AREA as f32;
+    let mut t_sum = 0.0f32;
+    let mut t_sq = 0.0f32;
+    for &value in template {
+        let v = f32::from(value);
+        t_sum += v;
+        t_sq += v * v;
+    }
+    let t_mean = t_sum / n;
+    let t_var = (t_sq - n * t_mean * t_mean).max(0.0);
+    if t_var < 1.0e-6 {
+        return Err(VisionError::MatchFailed);
+    }
+
+    let mut best = -1.0f32;
+    let mut best_x = x0;
+    let mut best_y = y0;
+    let mut y = ymin;
+    while y <= ymax {
+        let mut x = xmin;
+        while x <= xmax {
+            let mut sum = 0.0f32;
+            let mut sq = 0.0f32;
+            let mut cross = 0.0f32;
+            for row in 0..ROI_SIZE {
+                let src = (y as usize + row) * IMAGE_WIDTH + x as usize;
+                let tpl = row * ROI_SIZE;
+                for col in 0..ROI_SIZE {
+                    let value = f32::from(gray[src + col]);
+                    sum += value;
+                    sq += value * value;
+                    cross += value * f32::from(template[tpl + col]);
+                }
+            }
+            let mean = sum / n;
+            let var = (sq - n * mean * mean).max(0.0);
+            let denom = libm::sqrtf(var * t_var);
+            let score = if denom > 1.0e-6 {
+                ((cross - n * mean * t_mean) / denom).clamp(-1.0, 1.0)
+            } else {
+                -1.0
+            };
+            if score > best {
+                best = score;
+                best_x = x;
+                best_y = y;
+                if score >= 0.999 {
+                    return Ok((score, best_x, best_y));
+                }
+            }
+            x += step;
+        }
+        y += step;
+    }
+    if best < -0.5 {
+        return Err(VisionError::MatchFailed);
+    }
+    Ok((best, best_x, best_y))
+}
+
 /// Rounded pixel-to-millimetre conversion used by the protocol result.
 #[inline]
 pub fn pixel_to_mm_x(px: f32) -> f32 {
@@ -472,6 +563,27 @@ mod tests {
         }
         assert_eq!(partial[0], 0);
         assert_eq!(partial[IMAGE_PIXELS - 1], 0);
+    }
+
+    #[cfg(feature = "zncc")]
+    #[test]
+    fn zncc_survives_brightness_offset() {
+        let mut base = [0u8; IMAGE_PIXELS];
+        for y in 40..56 {
+            for x in 40..56 {
+                base[y * IMAGE_WIDTH + x] = ((x * 17 + y * 31) & 0xFF) as u8;
+            }
+        }
+        let mut template = [0u8; ROI_AREA];
+        copy_patch(&base, 40, 40, &mut template).unwrap();
+
+        let mut bright = [0u8; IMAGE_PIXELS];
+        for (dst, src) in bright.iter_mut().zip(base) {
+            *dst = src.saturating_add(40);
+        }
+        let (score, x, y) = search_patch_zncc(&bright, &template, 40, 40, 4, 1).unwrap();
+        assert!(score > 0.99, "score={score}");
+        assert_eq!((x, y), (40, 40));
     }
 
     #[test]

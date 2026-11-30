@@ -206,6 +206,23 @@ P1 roi-gray: p50=2369us p95=2512us, 202 track packets, CRC 0
 
 p50 -49%、p95 -47%；默认构建不启用，命令见 README。
 
+### P2 ZNCC 匹配
+
+`zncc` feature 用零均值归一化互相关替代 SAD，模板/候选窗口先减均值，因此
+整体亮度偏移不会改变匹配分数。当前实现是 P2 的第一个增量：
+
+- 16×16 模板，粗搜 step-2 + ±1 精修；
+- 接受阈值 `TRACK_ZNCC_MIN = 0.60`；
+- 尚未实现 BPC 的部分相关上界，所以单候选成本高于 SAD；
+- host 测试覆盖“整体 +40 亮度偏移仍能匹配”；
+- 由于当前摄像头硬件有条纹，尚未做硬件 A/B。
+
+命令：
+
+```bash
+cargo run --release --features 'idle-preview preview-color preview-track roi-gray zncc'
+```
+
 ## 敏捷开发方式
 
 ### Sprint 0（本原型，已完成代码/可离线演示）
