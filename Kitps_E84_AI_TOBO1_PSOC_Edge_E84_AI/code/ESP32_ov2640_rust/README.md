@@ -85,6 +85,9 @@ cargo run --release --features 'idle-preview preview-color preview-track'
 # 彩条 + TRACK（保证能看到跟踪效果）
 cargo run --release --features 'idle-preview preview-color preview-track self-test'
 
+# P1 ROI-only 灰度（真实场景 p95 约 -47%）
+cargo run --release --features 'idle-preview preview-color preview-track roi-gray'
+
 # 有自检：3 秒后注入 TRACK 并打开彩条
 cargo run --release --features 'idle-preview self-test'
 ```

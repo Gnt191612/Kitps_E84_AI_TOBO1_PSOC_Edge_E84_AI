@@ -35,6 +35,9 @@ telemetry-usb = ["telemetry"]
 # Send RGB565 colour instead of grayscale over USB CDC. Implies 160x120 USB
 # telemetry; use with idle-preview for a live colour camera.
 preview-color = ["telemetry-usb", "preview-hires"]
+# P1: convert only the three search bands around the active ROIs instead of
+# the full 160x120 frame.
+roi-gray = []
 
 [dependencies]
 critical-section = "1.2.0"
