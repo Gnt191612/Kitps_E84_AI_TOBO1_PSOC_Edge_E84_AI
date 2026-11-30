@@ -96,7 +96,9 @@ pub fn rgb565_to_gray(rgb: &[u8], gray: &mut [u8]) -> Result<(), VisionError> {
         return Err(VisionError::BufferTooSmall);
     }
     for (chunk, out) in rgb.chunks_exact(2).zip(gray.iter_mut()) {
-        let pixel = u16::from_le_bytes([chunk[0], chunk[1]]);
+        // The OV2640/DVP path emits the RGB565 high byte first. This also
+        // matches the PC colour preview decoder.
+        let pixel = u16::from_be_bytes([chunk[0], chunk[1]]);
         let r = ((pixel >> 8) & 0xF8) as u32;
         let g = ((pixel >> 3) & 0xFC) as u32;
         let b = ((pixel << 3) & 0xF8) as u32;
@@ -308,9 +310,10 @@ fn patch_sad(gray: &[u8], x: i32, y: i32, template: &[u8; ROI_AREA], limit: u32)
     for row in 0..ROI_SIZE {
         let src = (y + row) * IMAGE_WIDTH + x;
         let tpl = row * ROI_SIZE;
-        for col in 0..ROI_SIZE {
-            let difference = i32::from(gray[src + col]) - i32::from(template[tpl + col]);
-            sad += difference.unsigned_abs();
+        let src_row = &gray[src..src + ROI_SIZE];
+        let tpl_row = &template[tpl..tpl + ROI_SIZE];
+        for (&a, &b) in src_row.iter().zip(tpl_row) {
+            sad += u32::from(a.abs_diff(b));
         }
         if sad >= limit {
             return sad;
@@ -360,6 +363,9 @@ pub fn search_patch(
                 best = sad;
                 best_x = x;
                 best_y = y;
+                if best == 0 {
+                    return Ok((0.0, best_x, best_y));
+                }
             }
             x += step;
         }
@@ -396,15 +402,15 @@ mod tests {
     fn grayscale_conversion_known_values() {
         // Pure red (R=31, G=0, B=0) in RGB565.
         let mut rgb = [0u8; RGB565_FRAME_BYTES];
-        rgb[0] = 0x00;
-        rgb[1] = 0xF8;
+        rgb[0] = 0xF8;
+        rgb[1] = 0x00;
         let mut gray = [0u8; IMAGE_PIXELS];
         rgb565_to_gray(&rgb, &mut gray).unwrap();
         // r=248, g=0, b=0 -> (77*248)>>8 = 74
         assert_eq!(gray[0], 74);
 
-        rgb[0] = 0xE0;
-        rgb[1] = 0x07; // green
+        rgb[0] = 0x07;
+        rgb[1] = 0xE0; // green
         rgb565_to_gray(&rgb, &mut gray).unwrap();
         // g=252 -> (150*252)>>8 = 147
         assert_eq!(gray[0], 147);

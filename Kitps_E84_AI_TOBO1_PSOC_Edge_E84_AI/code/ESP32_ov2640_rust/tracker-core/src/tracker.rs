@@ -21,6 +21,10 @@ use crate::vision::{
 
 /// Local search radius during normal tracking.
 pub const TRACK_SEARCH_PX: i32 = 8;
+/// Tight search radius when the predicted motion is small.
+pub const TRACK_SEARCH_MIN_PX: i32 = 4;
+/// Medium search radius before falling back to `TRACK_SEARCH_PX`.
+pub const TRACK_SEARCH_MID_PX: i32 = 6;
 /// Width of the seed-centred model-building window.
 pub const TRACK_SEED_WIN_W: i32 = 64;
 /// Height of the seed-centred model-building window.
@@ -418,10 +422,18 @@ impl Tracker {
         } else {
             None
         };
+        let prediction = match dt {
+            Some(dt) if self.kalman.is_initialized() => {
+                let (px, py) = self.kalman.predict(dt);
+                Some((px / PIXEL_TO_MM, py / PIXEL_TO_MM))
+            }
+            _ => None,
+        };
+        let radius = self.search_radius(prediction);
 
         let (mm_x, mm_y) = {
             let model = self.model.as_mut().expect("model checked above");
-            match_frame(model, frame, TRACK_SEARCH_PX)?;
+            match_frame(model, frame, radius, prediction, self.frame_count % 2 == 0)?;
             self.last_match_px = Some((model.cx, model.cy));
             (model.cx * PIXEL_TO_MM, model.cy * PIXEL_TO_MM)
         };
@@ -456,11 +468,31 @@ impl Tracker {
                 model.cy = seed_y as f32;
             }
 
-            match_frame(model, frame, radius)?;
+            match_frame(model, frame, radius, None, false)?;
             self.last_match_px = Some((model.cx, model.cy));
             (model.cx * PIXEL_TO_MM, model.cy * PIXEL_TO_MM)
         };
         Ok((x, y))
+    }
+
+    /// Tighten the search when the Kalman predicted motion is small.
+    fn search_radius(&self, prediction: Option<(f32, f32)>) -> i32 {
+        let Some((px, py)) = prediction else {
+            return TRACK_SEARCH_PX;
+        };
+        let Some((lx, ly)) = self.last_match_px else {
+            return TRACK_SEARCH_PX;
+        };
+        let dx = px - lx;
+        let dy = py - ly;
+        let speed_sq = dx * dx + dy * dy;
+        if speed_sq <= 4.0 {
+            TRACK_SEARCH_MIN_PX
+        } else if speed_sq <= 36.0 {
+            TRACK_SEARCH_MID_PX
+        } else {
+            TRACK_SEARCH_PX
+        }
     }
 }
 
@@ -519,7 +551,13 @@ fn build_model(
 }
 
 /// Match all templates in the current frame and update the model centre.
-fn match_frame(model: &mut Model, frame: &[u8], radius: i32) -> Result<(), VisionError> {
+fn match_frame(
+    model: &mut Model,
+    frame: &[u8],
+    radius: i32,
+    prediction: Option<(f32, f32)>,
+    update_templates: bool,
+) -> Result<(), VisionError> {
     let mut next_x = [0i32; ROI_MAX];
     let mut next_y = [0i32; ROI_MAX];
     let mut dx = [0i32; ROI_MAX];
@@ -527,16 +565,20 @@ fn match_frame(model: &mut Model, frame: &[u8], radius: i32) -> Result<(), Visio
     let mut ok = [false; ROI_MAX];
     let mut ok_count = 0usize;
 
+    let (shift_x, shift_y) = prediction
+        .map(|(px, py)| (round_i32(px - model.cx), round_i32(py - model.cy)))
+        .unwrap_or((0, 0));
+
     for i in 0..model.roi_count {
         let roi = model.rois[i];
         let template = &model.templates[i];
-        let (mad, best_x, best_y) = if radius > 2 * TRACK_SEARCH_PX {
-            // Large relock window: coarse step 2, then a ±1 refinement.
-            let (_, coarse_x, coarse_y) = search_patch(frame, template, roi.x, roi.y, radius, 2)?;
-            search_patch(frame, template, coarse_x, coarse_y, 1, 1)?
-        } else {
-            search_patch(frame, template, roi.x, roi.y, radius, 1)?
-        };
+        let search_x = clamp_i32(roi.x + shift_x, 0, IMAGE_WIDTH as i32 - ROI_SIZE as i32);
+        let search_y = clamp_i32(roi.y + shift_y, 0, IMAGE_HEIGHT as i32 - ROI_SIZE as i32);
+        // Coarse step 2, then a ±1 refinement. For normal tracking this cuts
+        // the candidate count roughly in half; the same path also handles the
+        // larger re-acquire radii.
+        let (_, coarse_x, coarse_y) = search_patch(frame, template, search_x, search_y, radius, 2)?;
+        let (mad, best_x, best_y) = search_patch(frame, template, coarse_x, coarse_y, 1, 1)?;
 
         ok[i] = mad <= TRACK_MAD_MAX;
         next_x[i] = best_x;
@@ -597,14 +639,17 @@ fn match_frame(model: &mut Model, frame: &[u8], radius: i32) -> Result<(), Visio
             model.rois[i].x = next_x[i];
             model.rois[i].y = next_y[i];
 
-            // Slow template update: T = (3T + current) / 4.
-            let template = &mut model.templates[i];
-            for row in 0..ROI_SIZE {
-                let src = (next_y[i] as usize + row) * IMAGE_WIDTH + next_x[i] as usize;
-                for col in 0..ROI_SIZE {
-                    let old = i32::from(template[row * ROI_SIZE + col]);
-                    let new = i32::from(frame[src + col]);
-                    template[row * ROI_SIZE + col] = ((3 * old + new) / 4) as u8;
+            // Slow template update: T = (3T + current) / 4, gated to every
+            // other processed frame to reduce drift and writes.
+            if update_templates {
+                let template = &mut model.templates[i];
+                for row in 0..ROI_SIZE {
+                    let src = (next_y[i] as usize + row) * IMAGE_WIDTH + next_x[i] as usize;
+                    for col in 0..ROI_SIZE {
+                        let old = i32::from(template[row * ROI_SIZE + col]);
+                        let new = i32::from(frame[src + col]);
+                        template[row * ROI_SIZE + col] = ((3 * old + new) / 4) as u8;
+                    }
                 }
             }
         } else {
