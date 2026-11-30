@@ -316,6 +316,18 @@ This is a search/early-exit microbenchmark, not a real-scene accuracy result.
 Both firmwares still lose a low-texture real scene, and the sensor colour-bar
 test pattern did not take effect in this setup.
 
+A second A/B on a real textured scene (8 s, both firmwares TRACKING) showed:
+
+| Firmware | Frames | Track packets | p50 | p95 | CRC |
+|---|---:|---:|---:|---:|---:|
+| Baseline `a7fed40` | 67 | 202 | 4674 µs | 4742 µs | 0 |
+| P0 | 67 | 203 | 4737 µs | 4742 µs | 0 |
+
+Real-scene p95 is unchanged. The synthetic gain comes mainly from the
+`best == 0` early exit; real frames are dominated by the 19,200-pixel
+grayscale conversion. **P1 ROI-only grayscale is required** for a real p95
+win, rather than further shrinking the SAD window.
+
 ## References
 
 - Bolme et al., *Visual Object Tracking using Adaptive Correlation Filters*,
