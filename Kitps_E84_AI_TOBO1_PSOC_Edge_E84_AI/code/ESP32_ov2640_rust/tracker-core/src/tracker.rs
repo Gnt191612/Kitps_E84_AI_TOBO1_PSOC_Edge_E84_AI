@@ -164,6 +164,18 @@ impl Tracker {
         self.model.is_some()
     }
 
+    /// Whether the next processed frame needs a full grayscale image.
+    ///
+    /// Model build, pending re-acquire and Lost/Relocking paths may read
+    /// outside the three normal search bands; the steady Tracking path only
+    /// needs the bands around the current ROIs.
+    #[inline]
+    pub const fn needs_full_gray(&self) -> bool {
+        self.model.is_none()
+            || self.pending_reacquire
+            || !matches!(self.state, TrackState::Tracking)
+    }
+
     #[inline]
     pub const fn frame_count(&self) -> u32 {
         self.frame_count

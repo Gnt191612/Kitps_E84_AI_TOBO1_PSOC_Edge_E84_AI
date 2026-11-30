@@ -194,6 +194,18 @@ python3 tools/monitor/monitor.py --port /dev/ttyACM0
 彩条 + track: 24 帧 / 68 个跟踪包, state=TRACK 66 次
 ```
 
+### P1 ROI-only 灰度
+
+`roi-gray` 只转换三个 ROI 周围 48×48 的搜索带，建模型/重捕获时自动回退
+全图。真实纹理场景 8 s A/B：
+
+```text
+P0 full: p50=4674us p95=4742us, 202 track packets, CRC 0
+P1 roi-gray: p50=2369us p95=2512us, 202 track packets, CRC 0
+```
+
+p50 -49%、p95 -47%；默认构建不启用，命令见 README。
+
 ## 敏捷开发方式
 
 ### Sprint 0（本原型，已完成代码/可离线演示）

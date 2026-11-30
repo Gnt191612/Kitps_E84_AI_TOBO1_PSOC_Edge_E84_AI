@@ -41,6 +41,8 @@ jobs:
         run: cargo build --release --features 'idle-preview preview-hires telemetry-usb'
       - name: Build colour auto-track
         run: cargo build --release --features 'idle-preview preview-color preview-track'
+      - name: Build ROI grayscale
+        run: cargo build --release --features 'idle-preview preview-color preview-track roi-gray'
       - name: Monitor protocol self-test
         run: python3 tools/monitor/monitor.py --self-test
       - name: Host tests

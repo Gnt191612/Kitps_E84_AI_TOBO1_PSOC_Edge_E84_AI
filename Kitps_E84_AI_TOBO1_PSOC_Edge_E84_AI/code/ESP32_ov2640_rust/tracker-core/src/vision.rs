@@ -96,15 +96,51 @@ pub fn rgb565_to_gray(rgb: &[u8], gray: &mut [u8]) -> Result<(), VisionError> {
         return Err(VisionError::BufferTooSmall);
     }
     for (chunk, out) in rgb.chunks_exact(2).zip(gray.iter_mut()) {
-        // The OV2640/DVP path emits the RGB565 high byte first. This also
-        // matches the PC colour preview decoder.
         let pixel = u16::from_be_bytes([chunk[0], chunk[1]]);
-        let r = ((pixel >> 8) & 0xF8) as u32;
-        let g = ((pixel >> 3) & 0xFC) as u32;
-        let b = ((pixel << 3) & 0xF8) as u32;
-        *out = ((77 * r + 150 * g + 29 * b) >> 8) as u8;
+        *out = rgb565_pixel_to_gray(pixel);
     }
     Ok(())
+}
+
+/// Convert only the pixels inside `rect`.
+///
+/// This is used for the ROI-only grayscale path: the tracker only reads the
+/// search bands around the active templates, so converting the other 16k
+/// pixels is wasted work. The rectangle is clipped to the image.
+pub fn rgb565_to_gray_rect(rgb: &[u8], gray: &mut [u8], rect: Rect) -> Result<(), VisionError> {
+    if rgb.len() < RGB565_FRAME_BYTES || gray.len() < IMAGE_PIXELS {
+        return Err(VisionError::BufferTooSmall);
+    }
+    let x0 = rect.x.max(0).min(IMAGE_WIDTH as i32);
+    let y0 = rect.y.max(0).min(IMAGE_HEIGHT as i32);
+    let x1 = (rect.x + rect.w).max(0).min(IMAGE_WIDTH as i32);
+    let y1 = (rect.y + rect.h).max(0).min(IMAGE_HEIGHT as i32);
+    if x1 <= x0 || y1 <= y0 {
+        return Ok(());
+    }
+
+    for y in y0..y1 {
+        let row_start = (y as usize * IMAGE_WIDTH + x0 as usize) * 2;
+        let row_end = (y as usize * IMAGE_WIDTH + x1 as usize) * 2;
+        let gray_start = y as usize * IMAGE_WIDTH + x0 as usize;
+        for (out, chunk) in gray[gray_start..gray_start + (x1 - x0) as usize]
+            .iter_mut()
+            .zip(rgb[row_start..row_end].chunks_exact(2))
+        {
+            *out = rgb565_pixel_to_gray(u16::from_be_bytes([chunk[0], chunk[1]]));
+        }
+    }
+    Ok(())
+}
+
+#[inline]
+fn rgb565_pixel_to_gray(pixel: u16) -> u8 {
+    // The OV2640/DVP path emits the RGB565 high byte first. This also matches
+    // the PC colour preview decoder.
+    let r = ((pixel >> 8) & 0xF8) as u32;
+    let g = ((pixel >> 3) & 0xFC) as u32;
+    let b = ((pixel << 3) & 0xF8) as u32;
+    ((77 * r + 150 * g + 29 * b) >> 8) as u8
 }
 
 /// Full-frame Sobel gradient magnitude, `|gx| + |gy|`, clamped to 255.
@@ -414,6 +450,28 @@ mod tests {
         rgb565_to_gray(&rgb, &mut gray).unwrap();
         // g=252 -> (150*252)>>8 = 147
         assert_eq!(gray[0], 147);
+    }
+
+    #[test]
+    fn grayscale_rect_matches_full_frame() {
+        let mut rgb = [0u8; RGB565_FRAME_BYTES];
+        for (index, byte) in rgb.iter_mut().enumerate() {
+            *byte = (index * 7 + 3) as u8;
+        }
+        let mut full = [0u8; IMAGE_PIXELS];
+        rgb565_to_gray(&rgb, &mut full).unwrap();
+
+        let rect = Rect::new(20, 30, 20, 20);
+        let mut partial = [0u8; IMAGE_PIXELS];
+        rgb565_to_gray_rect(&rgb, &mut partial, rect).unwrap();
+
+        for y in 30..50 {
+            for x in 20..40 {
+                assert_eq!(full[y * IMAGE_WIDTH + x], partial[y * IMAGE_WIDTH + x]);
+            }
+        }
+        assert_eq!(partial[0], 0);
+        assert_eq!(partial[IMAGE_PIXELS - 1], 0);
     }
 
     #[test]
