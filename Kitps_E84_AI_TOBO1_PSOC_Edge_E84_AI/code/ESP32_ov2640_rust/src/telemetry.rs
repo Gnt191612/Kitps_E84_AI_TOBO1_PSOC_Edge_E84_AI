@@ -24,7 +24,9 @@ use esp_hal::Async;
 use esp_hal::uart::{Config, UartTx};
 use kipts_tracker_core::math::{clamp_i32, round_i32};
 use kipts_tracker_core::tracker::{TrackState, Tracker};
-use kipts_tracker_core::vision::{IMAGE_PIXELS, IMAGE_WIDTH, PIXEL_TO_MM, ROI_MAX};
+#[cfg(not(feature = "preview-hires"))]
+use kipts_tracker_core::vision::IMAGE_WIDTH;
+use kipts_tracker_core::vision::{IMAGE_PIXELS, PIXEL_TO_MM, ROI_MAX};
 use static_cell::StaticCell;
 
 pub const BAUD: u32 = 921_600;
@@ -33,8 +35,14 @@ pub const VERSION: u8 = 1;
 pub const TYPE_IMAGE: u8 = 1;
 pub const TYPE_TRACK: u8 = 2;
 
+#[cfg(not(feature = "preview-hires"))]
 pub const PREVIEW_W: usize = 80;
+#[cfg(not(feature = "preview-hires"))]
 pub const PREVIEW_H: usize = 60;
+#[cfg(feature = "preview-hires")]
+pub const PREVIEW_W: usize = 160;
+#[cfg(feature = "preview-hires")]
+pub const PREVIEW_H: usize = 120;
 pub const PREVIEW_BYTES: usize = PREVIEW_W * PREVIEW_H;
 
 const HEADER_LEN: usize = 8;
@@ -45,7 +53,11 @@ const TRACK_PAYLOAD_LEN: usize = 58;
 const TRACK_PACKET_LEN: usize = HEADER_LEN + TRACK_PAYLOAD_LEN + CRC_LEN;
 
 /// Send an image preview every N processed frames (5 fps at the normal 25 fps).
-pub const IMAGE_EVERY: u32 = 5;
+pub const IMAGE_EVERY: u32 = if cfg!(feature = "preview-hires") {
+    10
+} else {
+    5
+};
 
 // Two slots: one preview plus one small track packet. The preview is queued
 // before the track packet so a full channel can never starve the image stream.
@@ -158,6 +170,9 @@ pub fn send_image(sender: &MonitorSender, gray: &[u8; IMAGE_PIXELS], seq: u16) {
     payload[1] = PREVIEW_H as u8;
     payload[2] = 0; // gray8
     payload[3] = 0;
+    #[cfg(feature = "preview-hires")]
+    payload[4..].copy_from_slice(gray);
+    #[cfg(not(feature = "preview-hires"))]
     downsample(gray, &mut payload[4..]);
 
     write_crc(&mut packet.bytes, HEADER_LEN + IMAGE_PAYLOAD_LEN);
@@ -254,6 +269,7 @@ pub fn send_track(
     let _ = sender.try_send(TelemetryPacket::Track(packet));
 }
 
+#[cfg(not(feature = "preview-hires"))]
 fn downsample(gray: &[u8; IMAGE_PIXELS], out: &mut [u8]) {
     debug_assert!(out.len() >= PREVIEW_BYTES);
     for y in 0..PREVIEW_H {

@@ -23,6 +23,9 @@ telemetry = []
 # enables `telemetry`; use it without `self-test` to see the real camera before
 # an H7 TRACK command arrives.
 idle-preview = ["telemetry"]
+# Send the full 160x120 grayscale frame (about 2.5 fps at 921600) instead of the
+# 80x60 thumbnail. Combine with telemetry or idle-preview.
+preview-hires = []
 
 [dependencies]
 critical-section = "1.2.0"

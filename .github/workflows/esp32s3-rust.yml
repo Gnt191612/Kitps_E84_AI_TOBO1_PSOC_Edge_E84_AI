@@ -35,6 +35,8 @@ jobs:
         run: cargo build --release --features telemetry
       - name: Build idle preview
         run: cargo build --release --features idle-preview
+      - name: Build hi-res preview
+        run: cargo build --release --features 'idle-preview preview-hires'
       - name: Monitor protocol self-test
         run: python3 tools/monitor/monitor.py --self-test
       - name: Host tests

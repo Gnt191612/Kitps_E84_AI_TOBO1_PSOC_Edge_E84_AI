@@ -35,7 +35,7 @@ VERSION = 1
 TYPE_IMAGE = 1
 TYPE_TRACK = 2
 HEADER_LEN = 8
-MAX_PAYLOAD = 5000
+MAX_PAYLOAD = 20000
 BAUD = 921_600
 PREVIEW_W, PREVIEW_H = 80, 60
 TRACK_FMT = struct.Struct("<BBBBhhffffhhIH12h")
@@ -356,7 +356,7 @@ class MonitorApp:
         track = self.latest_track
         if img is not None:
             base = self.PilImage.frombytes("L", (img.width, img.height), img.pixels).convert("RGB")
-            base = base.resize(self.display_size, self.PilImage.Resampling.NEAREST)
+            base = base.resize(self.display_size, self.PilImage.Resampling.BILINEAR)
         else:
             base = self.PilImage.new("RGB", self.display_size, (16, 20, 24))
         from PIL import ImageDraw

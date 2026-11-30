@@ -42,6 +42,9 @@ source ~/export-esp.sh
 # Idle preview: real camera, no H7 required
 cargo run --release --features idle-preview
 
+# Higher quality: full 160x120 grayscale (~2.5 fps over 921600)
+cargo run --release --features 'idle-preview preview-hires'
+
 # Colour bar + injected TRACK for link/tracker testing
 cargo run --release --features 'idle-preview self-test'
 ```

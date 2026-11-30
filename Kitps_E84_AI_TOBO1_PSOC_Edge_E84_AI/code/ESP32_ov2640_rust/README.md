@@ -73,6 +73,9 @@ python3 tools/monitor/monitor.py --demo
 # 无 H7：Idle 状态也持续预览真实相机（80x60，约 5 fps）
 cargo run --release --features idle-preview
 
+# 更高画质：160x120 全灰度，约 2.5 fps
+cargo run --release --features 'idle-preview preview-hires'
+
 # 有自检：3 秒后注入 TRACK 并打开彩条
 cargo run --release --features 'idle-preview self-test'
 ```

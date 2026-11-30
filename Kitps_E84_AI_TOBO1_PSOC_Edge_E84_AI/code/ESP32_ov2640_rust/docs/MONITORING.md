@@ -109,6 +109,23 @@ images=40 tracks=40 crc_errors=0 bad_frames=0
 track state=0 x=-1 y=-1 rois=0
 ```
 
+## 更高画质：`preview-hires`
+
+默认预览是 80×60，适合 5 fps；如果更在意清晰度而不是帧率，加上
+`preview-hires` 发送完整的 **160×120 灰度**帧：
+
+```bash
+cargo run --release --features 'idle-preview preview-hires'
+```
+
+- 921600 下约 **2.5 fps**（每 10 个处理帧一张），19.2 KB/帧；
+- 4 倍像素，PC 端用双线性放大，文字/轮廓明显好于 80×60；
+- 仍走 UART0，不改变 H7 UART1；带宽占用更高，track 包在发图期间可能被丢；
+- 可和 `telemetry`/`idle-preview` 组合；生产构建仍不开启。
+
+如果以后需要 160×120 彩色或多路视频，优先考虑 USB Serial/JTAG CDC 或 WiFi，
+而不是继续提高 UART 波特率；当前 CH340 + 921600 的稳定区间更适合灰度调试。
+
 ## 敏捷开发方式
 
 ### Sprint 0（本原型，已完成代码/可离线演示）
