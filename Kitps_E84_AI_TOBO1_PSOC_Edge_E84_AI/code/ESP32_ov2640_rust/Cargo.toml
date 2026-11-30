@@ -26,6 +26,9 @@ idle-preview = ["telemetry"]
 # Send the full 160x120 grayscale frame (about 2.5 fps at 921600) instead of the
 # 80x60 thumbnail. Combine with telemetry or idle-preview.
 preview-hires = []
+# Use USB Serial/JTAG CDC instead of UART0. Requires the native USB port; the
+# CH340 UART can stay connected for flashing/logs. Implies telemetry.
+telemetry-usb = ["telemetry"]
 
 [dependencies]
 critical-section = "1.2.0"
@@ -33,6 +36,7 @@ defmt = "1.0.1"
 embassy-executor = { version = "0.10", features = ["executor-thread"] }
 embassy-sync = { version = "0.8", default-features = false }
 embassy-time = "0.5"
+embedded-io-async = "0.6"
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["defmt", "esp32s3"] }
 esp-hal = { version = "~1.2.2", features = [
   "critical-section",

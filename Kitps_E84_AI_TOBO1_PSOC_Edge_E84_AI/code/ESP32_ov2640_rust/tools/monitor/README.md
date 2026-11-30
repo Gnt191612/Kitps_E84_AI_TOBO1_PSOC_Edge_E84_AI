@@ -45,6 +45,10 @@ cargo run --release --features idle-preview
 # Higher quality: full 160x120 grayscale (~2.5 fps over 921600)
 cargo run --release --features 'idle-preview preview-hires'
 
+# Recommended: USB Serial/JTAG CDC, 160x120 at ~12.5 fps
+cargo run --release --features 'idle-preview preview-hires telemetry-usb'
+# PC: --port /dev/ttyACM0 (baud is ignored by USB CDC)
+
 # Colour bar + injected TRACK for link/tracker testing
 cargo run --release --features 'idle-preview self-test'
 ```

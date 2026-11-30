@@ -22,6 +22,8 @@ use embassy_sync::{
 };
 use esp_hal::Async;
 use esp_hal::uart::{Config, UartTx};
+#[cfg(feature = "telemetry-usb")]
+use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagTx};
 use kipts_tracker_core::math::{clamp_i32, round_i32};
 use kipts_tracker_core::tracker::{TrackState, Tracker};
 #[cfg(not(feature = "preview-hires"))]
@@ -29,6 +31,10 @@ use kipts_tracker_core::vision::IMAGE_WIDTH;
 use kipts_tracker_core::vision::{IMAGE_PIXELS, PIXEL_TO_MM, ROI_MAX};
 use static_cell::StaticCell;
 
+#[allow(
+    dead_code,
+    reason = "UART0 fallback is used when telemetry-usb is not selected"
+)]
 pub const BAUD: u32 = 921_600;
 pub const MAGIC: [u8; 2] = [0xA5, 0x5A];
 pub const VERSION: u8 = 1;
@@ -53,7 +59,10 @@ const TRACK_PAYLOAD_LEN: usize = 58;
 const TRACK_PACKET_LEN: usize = HEADER_LEN + TRACK_PAYLOAD_LEN + CRC_LEN;
 
 /// Send an image preview every N processed frames (5 fps at the normal 25 fps).
-pub const IMAGE_EVERY: u32 = if cfg!(feature = "preview-hires") {
+pub const IMAGE_EVERY: u32 = if cfg!(feature = "telemetry-usb") {
+    // USB CDC has enough bandwidth for ~12.5 previews/s.
+    2
+} else if cfg!(feature = "preview-hires") {
     10
 } else {
     5
@@ -101,6 +110,10 @@ impl TelemetryPacket {
     clippy::large_stack_frames,
     reason = "diagnostic packet construction runs on the 180 KiB main stack"
 )]
+#[allow(
+    dead_code,
+    reason = "UART0 fallback is used when telemetry-usb is not selected"
+)]
 pub fn init(
     uart: esp_hal::peripherals::UART0<'static>,
     tx: esp_hal::peripherals::GPIO43<'static>,
@@ -129,6 +142,51 @@ pub fn init(
     spawner.spawn(token);
     info!("telemetry UART0 up: 921600 8N1, TX=GPIO43");
     Some(sender)
+}
+
+/// USB Serial/JTAG CDC variant. The CH340 UART remains available for flashing.
+#[cfg(feature = "telemetry-usb")]
+#[allow(
+    clippy::large_stack_frames,
+    reason = "the task token holds the 19 KiB preview future in the task pool"
+)]
+pub fn init_usb(
+    usb: esp_hal::peripherals::USB_DEVICE<'static>,
+    spawner: Spawner,
+) -> Option<MonitorSender> {
+    let usb = UsbSerialJtag::new(usb).into_async();
+    let (_rx, tx) = usb.split();
+
+    let channel = CHANNEL.init(Channel::new());
+    let sender = channel.sender();
+    let token = match usb_tx_task(tx, channel.receiver()) {
+        Ok(token) => token,
+        Err(_) => {
+            warn!("telemetry USB task pool full");
+            return None;
+        }
+    };
+    spawner.spawn(token);
+    info!("telemetry USB Serial/JTAG CDC up");
+    Some(sender)
+}
+
+#[cfg(feature = "telemetry-usb")]
+#[allow(
+    clippy::large_stack_frames,
+    reason = "the async future is stored in the embassy task pool, not on the stack"
+)]
+#[embassy_executor::task]
+async fn usb_tx_task(mut tx: UsbSerialJtagTx<'static, Async>, receiver: MonitorReceiver) {
+    loop {
+        let packet = receiver.receive().await;
+        if embedded_io_async::Write::write(&mut tx, packet.as_bytes())
+            .await
+            .is_err()
+        {
+            warn!("telemetry USB write failed");
+        }
+    }
 }
 
 #[allow(

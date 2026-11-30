@@ -76,6 +76,9 @@ cargo run --release --features idle-preview
 # 更高画质：160x120 全灰度，约 2.5 fps
 cargo run --release --features 'idle-preview preview-hires'
 
+# USB Serial/JTAG CDC：160x120，约 12.5 fps（推荐）
+cargo run --release --features 'idle-preview preview-hires telemetry-usb'
+
 # 有自检：3 秒后注入 TRACK 并打开彩条
 cargo run --release --features 'idle-preview self-test'
 ```

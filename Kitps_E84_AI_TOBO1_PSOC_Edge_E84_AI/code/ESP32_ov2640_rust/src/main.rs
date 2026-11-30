@@ -136,7 +136,9 @@ fn main() -> ! {
     let chunk = CAMERA_CHUNK.take();
     let executor = EXECUTOR.init(Executor::new());
     executor.run(|spawner| {
-        #[cfg(feature = "telemetry")]
+        #[cfg(feature = "telemetry-usb")]
+        let telemetry = telemetry::init_usb(peripherals.USB_DEVICE, spawner);
+        #[cfg(all(feature = "telemetry", not(feature = "telemetry-usb")))]
         let telemetry = telemetry::init(peripherals.UART0, peripherals.GPIO43, spawner);
 
         #[cfg(feature = "self-test")]

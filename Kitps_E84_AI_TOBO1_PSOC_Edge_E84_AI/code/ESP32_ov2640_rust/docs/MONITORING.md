@@ -126,6 +126,45 @@ cargo run --release --features 'idle-preview preview-hires'
 如果以后需要 160×120 彩色或多路视频，优先考虑 USB Serial/JTAG CDC 或 WiFi，
 而不是继续提高 UART 波特率；当前 CH340 + 921600 的稳定区间更适合灰度调试。
 
+## USB Serial/JTAG CDC（推荐高画质）
+
+原生 USB CDC 带宽远高于 CH340 UART，适合 160×120 甚至后续彩色：
+
+```bash
+# 原生 USB 看画面；CH340/TTL 仍可保持连接用于烧录
+cargo run --release --features 'idle-preview preview-hires telemetry-usb'
+
+# 电脑端：USB CDC 的 baud 参数被忽略，填 921600 只是沿用默认值
+python3 tools/monitor/monitor.py --port /dev/ttyACM0
+```
+
+- `telemetry-usb` 隐含 `telemetry`，选择 `USB_DEVICE` 作为发送端；
+- 配合 `preview-hires` 时 `IMAGE_EVERY=2`，160×120 约 **12.5 fps**
+  （240 KB/s）；
+- 不配 `preview-hires` 时是 80×60、12.5 fps；
+- UART0 的降级发送代码仍保留，不选 `telemetry-usb` 就回到 CH340；
+- USB CDC 与 probe-rs/RTT 共用原生 USB：**烧录/抓 RTT 时用 CH340 TTL 或先关
+  monitor**；当前测试中 probe-rs 仍能识别 JTAG，但不要同时让 monitor 占用 CDC。
+
+实机 CH340 烧录 + 原生 USB 读取，10 s：
+
+```text
+images=125 tracks=125 crc_errors=0 bad_frames=0
+image: 160x120, ~12.5 fps
+```
+
+对比：
+
+| 传输 | 分辨率 | 帧率 | 备注 |
+|---|---|---:|---|
+| UART0 80×60 | 80×60 | ~5 fps | 最低带宽 |
+| UART0 hi-res | 160×120 | ~2.5 fps | 921600 上限附近 |
+| USB CDC hi-res | 160×120 | **~12.5 fps** | 推荐调试画质 |
+| USB CDC 彩色 | 160×120 RGB565 | 待实现 | 下一步，约 384 KB/s @10 fps |
+
+下一步若还嫌糊，优先做 USB CDC 的 **RGB565 彩色**或 **320×240**，而不是继续
+提高 UART 波特率。
+
 ## 敏捷开发方式
 
 ### Sprint 0（本原型，已完成代码/可离线演示）
