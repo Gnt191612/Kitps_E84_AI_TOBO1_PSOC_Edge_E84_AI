@@ -165,6 +165,35 @@ image: 160x120, ~12.5 fps
 下一步若还嫌糊，优先做 USB CDC 的 **RGB565 彩色**或 **320×240**，而不是继续
 提高 UART 波特率。
 
+## 彩色 USB CDC + 默认 TRACK 预览
+
+`preview-color` 把 160×120 RGB565 彩色帧分成 8 个 4,800 B 分片，通过 USB CDC
+发送；PC 端用 numpy 解码后拼接，避免 38.4 KB 大包压垮跟踪任务栈。
+
+```bash
+# 真实相机；3 秒后自动注入 TRACK，全图选择高梯度区域
+cargo run --release --features 'idle-preview preview-color preview-track'
+
+# 彩条 + TRACK，保证有可跟踪纹理
+cargo run --release --features 'idle-preview preview-color preview-track self-test'
+
+python3 tools/monitor/monitor.py --port /dev/ttyACM0
+```
+
+- 帧率约 **8 fps**，彩色 160×120；每帧 8 个分片；
+- camera RGB565 是**高字节在前**，PC 用 `>u2` 解码；
+- `preview-track` 使用 `param2=0`，tracker 做全图 ROI 扫描；对着空白墙面
+  仍可能 `LOST`，这是目标没有纹理，不是预览问题；彩条模式可以稳定看到跟踪；
+- 需要 `numpy`（`tools/monitor/requirements.txt` 已包含）；
+- 旧版 monitor 不认识 `format=2` 的彩色分片（也没有 numpy 解码），需用本仓库脚本。
+
+实机验证：
+
+```text
+彩色真实相机: 98 帧 / 292 个跟踪包, 160x120, CRC 0
+彩条 + track: 24 帧 / 68 个跟踪包, state=TRACK 66 次
+```
+
 ## 敏捷开发方式
 
 ### Sprint 0（本原型，已完成代码/可离线演示）

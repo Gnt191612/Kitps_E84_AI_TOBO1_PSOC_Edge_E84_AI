@@ -35,7 +35,7 @@ VERSION = 1
 TYPE_IMAGE = 1
 TYPE_TRACK = 2
 HEADER_LEN = 8
-MAX_PAYLOAD = 20000
+MAX_PAYLOAD = 40000
 BAUD = 921_600
 PREVIEW_W, PREVIEW_H = 80, 60
 TRACK_FMT = struct.Struct("<BBBBhhffffhhIH12h")
@@ -83,6 +83,8 @@ class Image:
     seq: int
     width: int
     height: int
+    format: int
+    chunk: int
     pixels: bytes
 
 
@@ -121,10 +123,29 @@ def decode_track(seq: int, payload: bytes) -> Track:
 def decode_image(seq: int, payload: bytes) -> Image:
     if len(payload) < 4:
         raise ValueError("short image payload")
-    width, height, fmt, _reserved = payload[0], payload[1], payload[2], payload[3]
-    if fmt != 0 or width * height != len(payload) - 4:
+    width, height, fmt, chunk = payload[0], payload[1], payload[2], payload[3]
+    if fmt == 2:
+        # One RGB565 chunk: total 2*w*h bytes / 8 == w*h/4.
+        expected = width * height // 4
+        if chunk not in range(8) or expected != len(payload) - 4:
+            raise ValueError(f"bad colour chunk {width}x{height} chunk={chunk} len={len(payload)}")
+        return Image(seq, width, height, fmt, chunk, payload[4:])
+    expected = width * height * (2 if fmt == 1 else 1)
+    if fmt not in (0, 1) or expected != len(payload) - 4:
         raise ValueError(f"bad image header {width}x{height} fmt={fmt} len={len(payload)}")
-    return Image(seq, width, height, payload[4:])
+    return Image(seq, width, height, fmt, chunk, payload[4:])
+
+
+def rgb565_to_rgb(pixels: bytes, width: int, height: int):
+    """Decode little-endian RGB565 into an HxWx3 uint8 array."""
+    import numpy as np
+
+    # The OV2640/LCD_CAM path on this board emits the RGB565 high byte first.
+    value = np.frombuffer(pixels, dtype=">u2").astype(np.uint32)
+    r = ((value >> 11) & 0x1F) * 255 // 31
+    g = ((value >> 5) & 0x3F) * 255 // 63
+    b = (value & 0x1F) * 255 // 31
+    return np.stack((r, g, b), axis=-1).astype(np.uint8).reshape(height, width, 3)
 
 
 class Parser:
@@ -314,6 +335,8 @@ class MonitorApp:
         self.queue = queue.Queue()
         self.latest_image = None
         self.latest_track = None
+        self.color_chunks = {}
+        self.color_seq = None
         self.image_count = 0
         self.track_count = 0
         self.last_error = ""
@@ -338,7 +361,23 @@ class MonitorApp:
                 try:
                     if kind == TYPE_IMAGE:
                         image = decode_image(seq, payload)
-                        self.latest_image = image
+                        if image.format == 2:
+                            if self.color_seq != seq:
+                                self.color_chunks.clear()
+                                self.color_seq = seq
+                            self.color_chunks[image.chunk] = image.pixels
+                            if all(i in self.color_chunks for i in range(8)):
+                                self.latest_image = Image(
+                                    seq,
+                                    image.width,
+                                    image.height,
+                                    1,
+                                    0,
+                                    b"".join(self.color_chunks[i] for i in range(8)),
+                                )
+                                self.color_chunks.clear()
+                        else:
+                            self.latest_image = image
                         self.image_count += 1
                     elif kind == TYPE_TRACK:
                         track = decode_track(seq, payload)
@@ -355,7 +394,14 @@ class MonitorApp:
         img = self.latest_image
         track = self.latest_track
         if img is not None:
-            base = self.PilImage.frombytes("L", (img.width, img.height), img.pixels).convert("RGB")
+            if img.format == 1:
+                base = self.PilImage.fromarray(
+                    rgb565_to_rgb(img.pixels, img.width, img.height)
+                )
+            else:
+                base = self.PilImage.frombytes(
+                    "L", (img.width, img.height), img.pixels
+                ).convert("RGB")
             base = base.resize(self.display_size, self.PilImage.Resampling.BILINEAR)
         else:
             base = self.PilImage.new("RGB", self.display_size, (16, 20, 24))

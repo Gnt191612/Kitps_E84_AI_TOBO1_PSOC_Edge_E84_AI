@@ -19,7 +19,7 @@
 
 mod board;
 mod camera;
-#[cfg(feature = "self-test")]
+#[cfg(any(feature = "self-test", feature = "preview-track"))]
 mod self_test;
 #[cfg(feature = "telemetry")]
 mod telemetry;
@@ -141,7 +141,7 @@ fn main() -> ! {
         #[cfg(all(feature = "telemetry", not(feature = "telemetry-usb")))]
         let telemetry = telemetry::init(peripherals.UART0, peripherals.GPIO43, spawner);
 
-        #[cfg(feature = "self-test")]
+        #[cfg(any(feature = "self-test", feature = "preview-track"))]
         spawner.spawn(self_test::task(command_sender).unwrap());
         spawner.spawn(uart_link::rx_task(uart.rx, command_sender).unwrap());
         spawner.spawn(

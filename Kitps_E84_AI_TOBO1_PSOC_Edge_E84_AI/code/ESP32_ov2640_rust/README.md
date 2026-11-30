@@ -79,6 +79,12 @@ cargo run --release --features 'idle-preview preview-hires'
 # USB Serial/JTAG CDC：160x120，约 12.5 fps（推荐）
 cargo run --release --features 'idle-preview preview-hires telemetry-usb'
 
+# 彩色 + 默认 TRACK（真实相机，3 秒后全图找纹理）
+cargo run --release --features 'idle-preview preview-color preview-track'
+
+# 彩条 + TRACK（保证能看到跟踪效果）
+cargo run --release --features 'idle-preview preview-color preview-track self-test'
+
 # 有自检：3 秒后注入 TRACK 并打开彩条
 cargo run --release --features 'idle-preview self-test'
 ```

@@ -11,8 +11,9 @@
 //! `A5 5A | version=1 | type | len_lo len_hi | seq_lo seq_hi | payload | crc16`
 //!
 //! CRC-16/CCITT-FALSE over `version .. payload` (the two magic bytes are not
-//! included). Image payload: `w=80, h=60, format=0, reserved=0, gray8...`.
-//! Tracking payload: see `TRACK_PAYLOAD_LEN` and `send_track`.
+//! included). Image payload: `w, h, format, reserved, data...`; format 0 is
+//! gray8, format 1 is RGB565 little-endian. Tracking payload: see
+//! `TRACK_PAYLOAD_LEN` and `send_track`.
 
 use defmt::{info, warn};
 use embassy_executor::Spawner;
@@ -26,9 +27,11 @@ use esp_hal::uart::{Config, UartTx};
 use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagTx};
 use kipts_tracker_core::math::{clamp_i32, round_i32};
 use kipts_tracker_core::tracker::{TrackState, Tracker};
+#[cfg(not(feature = "preview-color"))]
+use kipts_tracker_core::vision::IMAGE_PIXELS;
 #[cfg(not(feature = "preview-hires"))]
 use kipts_tracker_core::vision::IMAGE_WIDTH;
-use kipts_tracker_core::vision::{IMAGE_PIXELS, PIXEL_TO_MM, ROI_MAX};
+use kipts_tracker_core::vision::{PIXEL_TO_MM, RGB565_FRAME_BYTES, ROI_MAX};
 use static_cell::StaticCell;
 
 #[allow(
@@ -50,16 +53,31 @@ pub const PREVIEW_W: usize = 160;
 #[cfg(feature = "preview-hires")]
 pub const PREVIEW_H: usize = 120;
 pub const PREVIEW_BYTES: usize = PREVIEW_W * PREVIEW_H;
+pub const PREVIEW_FORMAT: u8 = if cfg!(feature = "preview-color") {
+    2
+} else {
+    0
+};
+// A colour frame is sent as eight RGB565 chunks. Each chunk is 4,800 bytes at
+// 160x120, keeping the tracking-task stack well below the 64 KiB limit.
+const PREVIEW_DATA_BYTES: usize = if cfg!(feature = "preview-color") {
+    PREVIEW_BYTES / 4
+} else {
+    PREVIEW_BYTES
+};
 
 const HEADER_LEN: usize = 8;
 const CRC_LEN: usize = 2;
-const IMAGE_PAYLOAD_LEN: usize = 4 + PREVIEW_BYTES;
+const IMAGE_PAYLOAD_LEN: usize = 4 + PREVIEW_DATA_BYTES;
 const IMAGE_PACKET_LEN: usize = HEADER_LEN + IMAGE_PAYLOAD_LEN + CRC_LEN;
 const TRACK_PAYLOAD_LEN: usize = 58;
 const TRACK_PACKET_LEN: usize = HEADER_LEN + TRACK_PAYLOAD_LEN + CRC_LEN;
 
 /// Send an image preview every N processed frames (5 fps at the normal 25 fps).
-pub const IMAGE_EVERY: u32 = if cfg!(feature = "telemetry-usb") {
+pub const IMAGE_EVERY: u32 = if cfg!(feature = "preview-color") {
+    // 160x120 RGB565 is 38.4 KiB; ~8.3 fps over USB CDC.
+    3
+} else if cfg!(feature = "telemetry-usb") {
     // USB CDC has enough bandwidth for ~12.5 previews/s.
     2
 } else if cfg!(feature = "preview-hires") {
@@ -68,11 +86,16 @@ pub const IMAGE_EVERY: u32 = if cfg!(feature = "telemetry-usb") {
     5
 };
 
-// Two slots: one preview plus one small track packet. The preview is queued
-// before the track packet so a full channel can never starve the image stream.
-pub type MonitorChannel = Channel<CriticalSectionRawMutex, TelemetryPacket, 2>;
-pub type MonitorSender = Sender<'static, CriticalSectionRawMutex, TelemetryPacket, 2>;
-pub type MonitorReceiver = Receiver<'static, CriticalSectionRawMutex, TelemetryPacket, 2>;
+// Reserve enough slots for one complete colour preview, or a preview plus a
+// track packet in the grayscale modes. The preview is queued before track.
+const QUEUE_DEPTH: usize = if cfg!(feature = "preview-color") {
+    16
+} else {
+    4
+};
+pub type MonitorChannel = Channel<CriticalSectionRawMutex, TelemetryPacket, QUEUE_DEPTH>;
+pub type MonitorSender = Sender<'static, CriticalSectionRawMutex, TelemetryPacket, QUEUE_DEPTH>;
+pub type MonitorReceiver = Receiver<'static, CriticalSectionRawMutex, TelemetryPacket, QUEUE_DEPTH>;
 
 static CHANNEL: StaticCell<MonitorChannel> = StaticCell::new();
 
@@ -148,7 +171,7 @@ pub fn init(
 #[cfg(feature = "telemetry-usb")]
 #[allow(
     clippy::large_stack_frames,
-    reason = "the task token holds the 19 KiB preview future in the task pool"
+    reason = "the task token holds the preview future in the task pool"
 )]
 pub fn init_usb(
     usb: esp_hal::peripherals::USB_DEVICE<'static>,
@@ -213,6 +236,7 @@ async fn tx_task(mut tx: UartTx<'static, Async>, receiver: MonitorReceiver) {
 }
 
 /// Queue a downsampled grayscale preview. Never blocks the tracker.
+#[cfg(not(feature = "preview-color"))]
 #[allow(
     clippy::large_stack_frames,
     reason = "diagnostic packet construction runs on the 180 KiB main stack"
@@ -235,6 +259,34 @@ pub fn send_image(sender: &MonitorSender, gray: &[u8; IMAGE_PIXELS], seq: u16) {
 
     write_crc(&mut packet.bytes, HEADER_LEN + IMAGE_PAYLOAD_LEN);
     let _ = sender.try_send(TelemetryPacket::Image(packet));
+}
+
+/// Queue a raw RGB565 preview as eight format-2 chunks. The tracker still
+/// consumes `gray`; the PC reassembles the chunks.
+#[cfg(feature = "preview-color")]
+#[allow(
+    clippy::large_stack_frames,
+    reason = "diagnostic packet construction runs on the 180 KiB main stack"
+)]
+pub fn send_image_color(sender: &MonitorSender, rgb: &[u8; RGB565_FRAME_BYTES], seq: u16) {
+    for chunk in 0..8usize {
+        let mut packet = ImagePacket {
+            bytes: [0u8; IMAGE_PACKET_LEN],
+        };
+        write_header(&mut packet.bytes, TYPE_IMAGE, IMAGE_PAYLOAD_LEN as u16, seq);
+
+        let payload = &mut packet.bytes[HEADER_LEN..HEADER_LEN + IMAGE_PAYLOAD_LEN];
+        payload[0] = PREVIEW_W as u8;
+        payload[1] = PREVIEW_H as u8;
+        payload[2] = PREVIEW_FORMAT;
+        payload[3] = chunk as u8;
+        let chunk_bytes = PREVIEW_BYTES / 4;
+        let start = chunk * chunk_bytes;
+        payload[4..].copy_from_slice(&rgb[start..start + chunk_bytes]);
+
+        write_crc(&mut packet.bytes, HEADER_LEN + IMAGE_PAYLOAD_LEN);
+        let _ = sender.try_send(TelemetryPacket::Image(packet));
+    }
 }
 
 /// Queue the tracking metadata for one processed frame.

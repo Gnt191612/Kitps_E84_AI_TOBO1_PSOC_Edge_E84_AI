@@ -49,6 +49,12 @@ cargo run --release --features 'idle-preview preview-hires'
 cargo run --release --features 'idle-preview preview-hires telemetry-usb'
 # PC: --port /dev/ttyACM0 (baud is ignored by USB CDC)
 
+# RGB565 colour + automatic TRACK after 3 s (real camera, full-frame scan)
+cargo run --release --features 'idle-preview preview-color preview-track'
+
+# Guaranteed tracking demo: colour bar + TRACK
+cargo run --release --features 'idle-preview preview-color preview-track self-test'
+
 # Colour bar + injected TRACK for link/tracker testing
 cargo run --release --features 'idle-preview self-test'
 ```

@@ -150,17 +150,8 @@ pub async fn tracking_task(
                 idle_preview_frame = idle_preview_frame.wrapping_add(1);
                 if idle_preview_frame.is_multiple_of(telemetry::IMAGE_EVERY)
                     && let Some(sender) = telemetry.as_ref()
-                    && rgb565_to_gray(rgb, gray).is_ok()
                 {
-                    telemetry::send_image(sender, gray, idle_preview_frame as u16);
-                    telemetry::send_track(
-                        sender,
-                        &tracker,
-                        TrackState::Idle,
-                        0,
-                        0,
-                        idle_preview_frame as u16,
-                    );
+                    send_idle_preview(sender, rgb, gray, &tracker, idle_preview_frame as u16);
                 }
             }
             continue;
@@ -194,6 +185,9 @@ pub async fn tracking_task(
             // with a previous track packet, sending track first would make
             // every image `try_send` fail and the PC stayed black.
             if total_frames.is_multiple_of(telemetry::IMAGE_EVERY) {
+                #[cfg(feature = "preview-color")]
+                telemetry::send_image_color(sender, rgb, total_frames as u16);
+                #[cfg(not(feature = "preview-color"))]
                 telemetry::send_image(sender, gray, total_frames as u16);
             }
             telemetry::send_track(
@@ -260,6 +254,32 @@ pub async fn tracking_task(
             proc_max_us = 0;
             window_start = Instant::now();
         }
+    }
+}
+
+#[cfg(all(feature = "idle-preview", feature = "preview-color"))]
+fn send_idle_preview(
+    sender: &MonitorSender,
+    rgb: &[u8; RGB565_FRAME_BYTES],
+    _gray: &mut [u8; IMAGE_PIXELS],
+    tracker: &Tracker,
+    seq: u16,
+) {
+    telemetry::send_image_color(sender, rgb, seq);
+    telemetry::send_track(sender, tracker, TrackState::Idle, 0, 0, seq);
+}
+
+#[cfg(all(feature = "idle-preview", not(feature = "preview-color")))]
+fn send_idle_preview(
+    sender: &MonitorSender,
+    rgb: &[u8; RGB565_FRAME_BYTES],
+    gray: &mut [u8; IMAGE_PIXELS],
+    tracker: &Tracker,
+    seq: u16,
+) {
+    if rgb565_to_gray(rgb, gray).is_ok() {
+        telemetry::send_image(sender, gray, seq);
+        telemetry::send_track(sender, tracker, TrackState::Idle, 0, 0, seq);
     }
 }
 

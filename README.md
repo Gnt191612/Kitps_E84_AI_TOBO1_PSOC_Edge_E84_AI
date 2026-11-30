@@ -126,7 +126,8 @@ python3 Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/tools/monitor
 无 H7 时用 `--features idle-preview` 烧录，空闲状态也会显示真实相机；加
 `self-test` 则先看 3 秒空闲预览，随后进入彩条跟踪。需要更清晰可加
 `preview-hires`（160×120，约 2.5 fps）；推荐再加 `telemetry-usb`，通过原生
-USB CDC 到约 12.5 fps。
+USB CDC 到约 12.5 fps。彩色用 `preview-color`，自动 TRACK 效果用
+`preview-track`（真实相机全图找纹理；彩条 + TRACK 见 Rust README）。
 
 无硬件可用 `--demo` 查看界面；协议和敏捷计划见
 `code/ESP32_ov2640_rust/docs/MONITORING.md`。
