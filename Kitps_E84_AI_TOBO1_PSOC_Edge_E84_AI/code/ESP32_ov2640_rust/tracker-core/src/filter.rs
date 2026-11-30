@@ -18,6 +18,8 @@ const INITIAL_UNCERTAINTY: f32 = 100.0;
 pub struct MeanFilter {
     x: [f32; FILTER_WINDOW_SIZE],
     y: [f32; FILTER_WINDOW_SIZE],
+    sum_x: f32,
+    sum_y: f32,
     head: usize,
     count: usize,
 }
@@ -33,6 +35,8 @@ impl MeanFilter {
         Self {
             x: [0.0; FILTER_WINDOW_SIZE],
             y: [0.0; FILTER_WINDOW_SIZE],
+            sum_x: 0.0,
+            sum_y: 0.0,
             head: 0,
             count: 0,
         }
@@ -44,20 +48,21 @@ impl MeanFilter {
 
     /// Add a measurement and return the mean of the samples seen so far.
     pub fn update(&mut self, x: f32, y: f32) -> (f32, f32) {
-        self.x[self.head] = x;
-        self.y[self.head] = y;
-        self.head = (self.head + 1) % FILTER_WINDOW_SIZE;
-        if self.count < FILTER_WINDOW_SIZE {
+        if self.count == FILTER_WINDOW_SIZE {
+            self.sum_x -= self.x[self.head];
+            self.sum_y -= self.y[self.head];
+        } else {
             self.count += 1;
         }
-
-        let mut sum_x = 0.0;
-        let mut sum_y = 0.0;
-        for i in 0..self.count {
-            sum_x += self.x[i];
-            sum_y += self.y[i];
-        }
-        (sum_x / self.count as f32, sum_y / self.count as f32)
+        self.x[self.head] = x;
+        self.y[self.head] = y;
+        self.sum_x += x;
+        self.sum_y += y;
+        self.head = (self.head + 1) % FILTER_WINDOW_SIZE;
+        (
+            self.sum_x / self.count as f32,
+            self.sum_y / self.count as f32,
+        )
     }
 }
 
@@ -162,6 +167,22 @@ impl KalmanFilter {
         self.initialized = false;
     }
 
+    /// Whether a measurement has been applied (used to gate prediction).
+    #[inline]
+    pub const fn is_initialized(&self) -> bool {
+        self.initialized
+    }
+
+    /// Constant-velocity prediction without changing the filter state.
+    #[inline]
+    pub fn predict(&self, dt: f32) -> (f32, f32) {
+        if self.initialized {
+            (self.x + self.vx * dt, self.y + self.vy * dt)
+        } else {
+            (self.x, self.y)
+        }
+    }
+
     /// Feed a measurement and return the filtered `(x, y)`.
     ///
     /// `dt` is in seconds; the caller clamps it to the same 0.033..0.5 s range
@@ -247,6 +268,20 @@ mod tests {
         let (x, y) = filter.update(20.0, 40.0);
         assert!((x - 15.0).abs() < 1e-6);
         assert!((y - 30.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn mean_filter_running_sum_matches_window() {
+        let mut filter = MeanFilter::new();
+        let samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+        for (index, &value) in samples.iter().enumerate() {
+            let (x, y) = filter.update(value, value * 2.0);
+            let start = index.saturating_sub(FILTER_WINDOW_SIZE - 1);
+            let window = &samples[start..=index];
+            let expected = window.iter().sum::<f32>() / window.len() as f32;
+            assert!((x - expected).abs() < 1e-6, "sample {index}");
+            assert!((y - expected * 2.0).abs() < 1e-6, "sample {index}");
+        }
     }
 
     #[test]
