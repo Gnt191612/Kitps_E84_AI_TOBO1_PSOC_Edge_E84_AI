@@ -237,6 +237,54 @@ fn stationary_target_does_not_jitter() {
 }
 
 #[test]
+fn partial_occlusion_keeps_tracking_and_all_regions_lost_triggers_relock() {
+    use kipts_tracker_core::tracker::LOST_THRESHOLD;
+    use kipts_tracker_core::vision::ROI_SIZE;
+
+    let mut frame = vec![0; IMAGE_PIXELS];
+    let mut grad = vec![0; IMAGE_PIXELS];
+    let mut rng = Rng::new(42);
+    for x in [20, 76, 128] {
+        for y in 20..20 + ROI_SIZE {
+            for pixel in &mut frame[y * W + x..y * W + x + ROI_SIZE] {
+                *pixel = rng.next_u8();
+            }
+        }
+    }
+    let mut tracker = Tracker::new(1);
+    tracker.start();
+    tracker.process(&frame, &mut grad, 0).unwrap();
+    assert_eq!(tracker.roi_rects().iter().flatten().count(), 3);
+    let (cx, cy) = tracker.last_match_pixel().unwrap();
+
+    // 三块纹理同时右移两像素，左侧整片搜索区被遮住。
+    for row in frame.chunks_exact_mut(W) {
+        row.copy_within(..W - 2, 2);
+        row[..W / 3].fill(0);
+    }
+    tracker.process(&frame, &mut grad, 40).unwrap();
+    assert!(!tracker.output().lost);
+    assert_eq!(tracker.last_match_pixel(), Some((cx + 2.0, cy)));
+
+    let blank = vec![0; IMAGE_PIXELS];
+    for count in 1..=LOST_THRESHOLD {
+        tracker
+            .process(&blank, &mut grad, 40 + 40 * u32::from(count))
+            .unwrap();
+        assert!(tracker.output().lost);
+        if count < LOST_THRESHOLD {
+            assert_eq!(tracker.state(), TrackState::Tracking);
+        }
+    }
+    assert_eq!(tracker.state(), TrackState::Lost);
+    tracker
+        .process(&frame, &mut grad, 80 + 40 * u32::from(LOST_THRESHOLD))
+        .unwrap();
+    assert_eq!(tracker.state(), TrackState::Tracking);
+    assert!(!tracker.output().lost);
+}
+
+#[test]
 fn occlusion_loses_then_reacquires() {
     let mut scene = Scene::new(false);
     let mut tracker = Tracker::new(1);

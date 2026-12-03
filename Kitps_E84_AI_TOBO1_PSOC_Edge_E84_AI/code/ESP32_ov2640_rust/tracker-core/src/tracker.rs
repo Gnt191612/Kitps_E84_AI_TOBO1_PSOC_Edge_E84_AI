@@ -597,11 +597,14 @@ fn match_frame(
         // the candidate count roughly in half; the same path also handles the
         // larger re-acquire radii.
         #[cfg(feature = "zncc")]
-        let (score, best_x, best_y) = {
-            let (_, coarse_x, coarse_y) =
-                search_patch_zncc(frame, template, search_x, search_y, radius, 2)?;
-            search_patch_zncc(frame, template, coarse_x, coarse_y, 1, 1)?
-        };
+        let (score, best_x, best_y) =
+            match search_patch_zncc(frame, template, search_x, search_y, radius, 2)
+                .and_then(|(_, x, y)| search_patch_zncc(frame, template, x, y, 1, 1))
+            {
+                Ok(best) => best,
+                Err(VisionError::MatchFailed) => continue,
+                Err(err) => return Err(err),
+            };
         #[cfg(not(feature = "zncc"))]
         let (score, best_x, best_y) = {
             let (_, coarse_x, coarse_y) =
