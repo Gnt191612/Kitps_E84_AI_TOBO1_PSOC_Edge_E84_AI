@@ -42,7 +42,9 @@ for pin, (other, key) in EXPECT.items():
         errors.append("nets.js 缺少连接 H7.%s - %s" % (pin, other))
     if key not in wiring:
         errors.append("WIRING.md 里找不到 “%s”" % key)
-for key in ("PCA.VP", "PCA.VN", "PCA.GND", "PCA.VCC"):
+if any(pin in ("PCA.VP", "PCA.VN", "PCA.VH") for pair in pairs for pin in pair):
+    errors.append("PCA9685 电源端子和 V+ 必须留空")
+for key in ("DIST.REF", "USB4.IN+", "DIST.IN+", "PCA.GND", "PCA.VCC"):
     if key not in nets:
         errors.append("nets.js 没有舵机驱动板的连接 %s" % key)
 # 舵机通道号要和 servo_out.h 一致

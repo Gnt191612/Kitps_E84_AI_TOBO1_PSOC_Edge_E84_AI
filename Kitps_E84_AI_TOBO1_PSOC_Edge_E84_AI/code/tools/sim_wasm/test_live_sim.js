@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process');
 const TOOLS = path.join(__dirname, '..');
 const CODE = path.join(TOOLS, '..');
 const fw = require(path.join(TOOLS, 'sim_3d', 'firmware_wasm.js'));
-const { World, presetParams, netEffect, ESP, SCENES, PARAMS, runTrials, RADAR_EDGE_DEG, ENV_CLEAR, ENV_DOORS } = require(path.join(TOOLS, 'sim_3d', 'world.js'));
+const { compareOrbit, budget, World, presetParams, netEffect, ESP, SCENES, PARAMS, runTrials, RADAR_EDGE_DEG, ENV_CLEAR, ENV_DOORS } = require(path.join(TOOLS, 'sim_3d', 'world.js'));
 global.window = {};
 require(path.join(TOOLS, 'sim_3d', 'nets.js'));
 const NETS = global.window.SIM_NETS;
@@ -216,7 +216,7 @@ async function faults() {
 
   section('每根线的后果都有说明');
   NETS.forEach((n) => { const e = netEffect(n); check(e && e.text, '缺少说明：' + n.title); });
-  const flagNames = new Set(['e84Tx', 'e84Rx', 'espTx0', 'espRx0', 'espTx1', 'espRx1', 'radar', 'servoPower', 'servoBus', 'servoSR', 'servoSAP', 'servoSAT', 'servoSBP', 'servoSBT', 'servoSEP', 'servoSET']);
+  const flagNames = new Set(['e84Tx', 'e84Rx', 'espTx0', 'espRx0', 'espTx1', 'espRx1', 'radar', 'boardsOff', 'servoPower', 'servoBus', 'servoSR', 'servoSAP', 'servoSAT', 'servoSBP', 'servoSBT', 'servoSEP', 'servoSET']);
   NETS.forEach((n) => netEffect(n).flags.forEach((f) => check(flagNames.has(f), n.title + ' 的标志未定义：' + f)));
 }
 
@@ -444,6 +444,19 @@ async function power() {
   section('舵机供电');
   // 电流由固件的实际动作决定
   const quiet = await make('empty', 'typical', 1, { powerLimitA: 50 });
+  const input = NETS.find(n => n.from === 'PD.B+'), tick = quiet.t;
+  quiet.setCut(input, true);
+  quiet.advance(50);
+  check(quiet.t === tick, '开发板输入断开冻结控制');
+  quiet.setCut(input, false);
+  quiet.step();
+  check(quiet.t === tick + 1, '恢复输入后继续');
+  const typical = presetParams('typical');
+  check(budget(typical, 5.6).reserveW.toFixed(1) === '54.3', '七轴同时启动输入预算');
+  check(budget({...typical, boardA: 3}, 8).over, '两路同时满载超出输入预算');
+  const comparison = await compareOrbit(mod, 2);
+  check(comparison.csv.split('\r\n').length === 9, '四组逐次导出');
+  check(comparison.rows.every(x => x.planned === 4) && comparison.rows[3].started === 0 && comparison.rows[3].completed === 0, '未触发的接力仍计入计划');
   learn(quiet);
   quiet.advance(20000);
   check(quiet.metrics.sumA / quiet.metrics.powerMs < 0.5, '空房间只有雷达舵机在转，平均电流应很小，实际 ' + (quiet.metrics.sumA / quiet.metrics.powerMs).toFixed(2));
@@ -466,26 +479,27 @@ async function power() {
   const v = [weak.minV, plenty.minV];
   check(v.every((x) => x >= 0), '电压不能算成负的：' + v);
 
-  section('连线：舵机全部经 PCA9685 驱动板');
+  section('连线：PCA9685 信号与外置配电');
   const servoLines = NETS.filter((n) => n.group === 'servoPwr');
-  check(servoLines.length === 14 && servoLines.every((n) => /^PCA\.[VG]\d$/.test(n.to)), '7 只舵机的电源和地都插在驱动板上');
+  check(servoLines.length === 14 && servoLines.every((n) => /^DIST\.[VG]\d$/.test(n.to)), '七路红棕线走外置配电');
   const sig = NETS.filter((n) => n.group === 'servoSig');
   check(sig.length === 7 && sig.every((n) => /^PCA\.S\d$/.test(n.to)), '7 只舵机的信号都插在驱动板上');
   check(!NETS.some((n) => /^S(R|AP|AT|BP|BT|EP|ET)\./.test(n.from) && /^H7\./.test(n.to)), '没有舵机直接接 H7');
   check(NETS.some((n) => n.from === 'H7.PB8' && n.to === 'PCA.SCL') && NETS.some((n) => n.from === 'H7.PB9' && n.to === 'PCA.SDA'), 'H7 用 PB8/PB9 接驱动板');
-  check(NETS.some((n) => n.to === 'PCA.VP' && /^CHG\./.test(n.from)) && !NETS.some((n) => /PCA\.(VP|VH)/.test(n.to) && /^(H7|A|B|E|BANK)/.test(n.from)), '驱动板 V+ 只接舵机充电宝');
+  check(!NETS.some(n => /^PCA\.(VP|VN|V\d+|G\d+)$/.test(n.to)), '驱动板电源端子和各通道电源排针留空');
+  check(NETS.filter(n => n.from.startsWith('PD.')).length === 4, 'PD 双支路正负输入');
+  check(NETS.some(n => n.from === 'DIST.REF' && n.to === 'BB.G'), '信号共地');
   check(!NETS.some((n) => /PCA\.(OE|VH)/.test(n.from + ' ' + n.to)), 'OE 和侧排针的 V+ 不接');
 
   const usbNets = NETS.filter((n) => n.group === 'usb');
-  ['H7', 'E'].forEach((k) => check(usbNets.some((n) => n.from === k + '.USB' && n.to === 'BANK2.' + k), k + ' 由充电宝供电'));
+  ['H7', 'E', 'A', 'B'].forEach(k => check(usbNets.some(n => n.from === k + '.USB' && n.to === 'USB4.' + k), k + ' 接四口配电'));
   check(NETS.filter((n) => /^(TTL|HUB)\.|TTL\./.test(n.from + ' ' + n.to)).every((n) => n.only === 'pc'), '整机不接电脑：调试线默认不画');
-  ['A', 'B'].forEach((k) => check(usbNets.some((n) => n.from === k + '.USB' && n.to === 'BANK.' + k), k + ' 由充电宝供电'));
   check(NETS.filter((n) => /\.GND$/.test(n.from) && /^[AB]\./.test(n.from)).length === 2, 'ESP32 换充电宝后 GND 仍要接 H7');
   // 杜邦线不能给开发板供电：角色脚、电平转换基准、雷达 5 V 之外，不许有线接到开发板电源脚
   const boardPower = /^(H7\.(5V|3V3)|A\.(5V|3V3)|B\.(5V|3V3)|E\.(VIN|VBUS|5V))/;
   const allowed = ['ESP32-A 角色脚', '电平转换 3.3 V 供电', '雷达供电', '驱动板逻辑供电'];
   NETS.forEach((n) => { if (boardPower.test(n.to)) check(allowed.includes(n.title), n.title + ' 不该给开发板灌电'); if (boardPower.test(n.from) && !allowed.includes(n.title)) check(false, n.title + ' 不该从开发板取电'); });
-  check(quiet.powerPath === 'drv' && PARAMS.powerLimitA.v === 3, '默认按接线方案仿真：驱动板，3 A');
+  check(quiet.powerPath === 'drv' && PARAMS.powerLimitA.v === 8, '外置舵机支路设计目标 8 A');
 }
 
 // 每个场景按界面默认（典型参数）跑，看它承诺的效果有没有出现

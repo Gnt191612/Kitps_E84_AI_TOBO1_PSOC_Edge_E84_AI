@@ -43,7 +43,7 @@ window.SIM_NETS = (function () {
   add('debug', '调试串口 H7 接收', 'TTL.TXD', 'H7.PC11', C.rx, 'UART4 RX，STOP/START/STATUS/RELEARN', { only: 'pc' });
   add('debug', '调试串口共地', 'TTL.GND', 'H7.GNDA', C.gnd, '', { only: 'pc' });
 
-  // 舵机驱动板 PCA9685：H7 只用两根 I2C 线控制它，7 只舵机插头直接插在驱动板上
+  // 驱动板只输出 PWM，红棕线走七路外置配电。
   add('i2c', '驱动板 SCL', 'H7.PB8', 'PCA.SCL', C.trig, 'I2C1_SCL，100 kHz。上拉用驱动板自带的 10 kΩ');
   add('i2c', '驱动板 SDA', 'H7.PB9', 'PCA.SDA', C.echo, 'I2C1_SDA，驱动板地址 0x40');
   add('i2c', '驱动板逻辑供电', 'H7.3V3B', 'PCA.VCC', C.v33, '只给芯片供电，3.3 V。不要接到 V+');
@@ -51,20 +51,21 @@ window.SIM_NETS = (function () {
   [['SR', '雷达水平舵机', 0], ['SAP', 'ESP32-A 水平舵机', 1], ['SAT', 'ESP32-A 俯仰舵机', 2],
    ['SBP', 'ESP32-B 水平舵机', 3], ['SBT', 'ESP32-B 俯仰舵机', 4], ['SEP', '84E 水平舵机', 5], ['SET', '84E 俯仰舵机', 6]].forEach(function (s) {
     add('servoSig', s[1] + ' 信号', s[0] + '.S', 'PCA.S' + s[2], C.sig, '驱动板通道 ' + s[2] + '，50 Hz，脉宽须逐只标定。插头黄线对 PWM 排针');
-    add('servoPwr', s[1] + ' 电源', s[0] + '.V', 'PCA.V' + s[2], C.srv, '插头红线，电来自驱动板 V+');
-    add('servoPwr', s[1] + ' 地', s[0] + '.N', 'PCA.G' + s[2], C.brown, '插头棕线');
+    add('servoPwr', s[1] + ' 电源', s[0] + '.V', 'DIST.V' + s[2], C.srv, '红线接外置配电板 5 V，不进 PCA9685');
+    add('servoPwr', s[1] + ' 地', s[0] + '.N', 'DIST.G' + s[2], C.brown, '棕线回配电板，舵机电流不走面包板');
   });
-
-  // 舵机电源：独立充电宝 → USB 转端子线 → 驱动板 V+ 绿色端子。不经升压板
-  add('power', '舵机电源正极', 'CHG.S', 'PCA.VP', C.v5, '舵机专用充电宝的 5V⎓3A 口，USB 转端子线红线。不接升压板');
-  add('power', '舵机电源负极', 'CHG.S', 'PCA.VN', C.gnd, 'USB 转端子线黑线。驱动板内部 V+ 的地和 GND 相通，所以和 H7 共地');
+  add('power', '舵机支路输入正极', 'PD.S+', 'DIST.IN+', C.v5, '保护后输入，降压为 5 V 再分配');
+  add('power', '舵机支路输入负极', 'PD.S-', 'DIST.IN-', C.gnd);
   add('power', 'H7 共地', 'H7.GNDB', 'BB.G', C.gnd);
 
-  // 开发板都用 USB 线供电，杜邦线只传信号和共地
-  add('usb', 'H7 USB 供电', 'H7.USB', 'BANK2.H7', C.usb, '充电宝 + 充电线。烧录时改接电脑。GND 经面包板和其他板共地');
-  add('usb', 'ESP32-A USB 供电', 'A.USB', 'BANK.A', C.usb, '充电线插 OTG 口。烧录或看 ESP32 日志时改插 TTL 口。GND 杜邦线必须接到 H7，否则串口不通');
-  add('usb', 'ESP32-B USB 供电', 'B.USB', 'BANK.B', C.usb, '充电线插 OTG 口。烧录或看 ESP32 日志时改插 TTL 口。GND 杜邦线必须接到 H7，否则串口不通');
-  add('usb', '84E USB 供电', 'E.USB', 'BANK2.E', C.usb, '充电宝 + 充电线。$I 和 $C84 日志走 KitProg3 口，要看日志或烧录时接电脑');
+  // 单口 PD 和输入保护合并示意，两个降压模块分别集成配电。
+  add('usb', 'H7 USB 供电', 'H7.USB', 'USB4.H7', C.usb);
+  add('usb', 'ESP32-A USB 供电', 'A.USB', 'USB4.A', C.usb, '接 OTG 口，保留信号共地');
+  add('usb', 'ESP32-B USB 供电', 'B.USB', 'USB4.B', C.usb, '接 OTG 口，保留信号共地');
+  add('usb', '84E USB 供电', 'E.USB', 'USB4.E', C.usb);
+  add('power', '开发板支路输入正极', 'PD.B+', 'USB4.IN+', C.v5, '保护后输入，降压为 5 V 再分配');
+  add('power', '开发板支路输入负极', 'PD.B-', 'USB4.IN-', C.gnd);
+  add('power', '舵机信号参考地', 'DIST.REF', 'BB.G', C.gnd, '仅作信号参考，两路 5 V 正极不相连');
   add('usb', 'USB-TTL 接电脑', 'TTL.USB', 'HUB.TTL', C.usb, '只用于调试时看日志和发命令', { only: 'pc' });
   return n;
 })();

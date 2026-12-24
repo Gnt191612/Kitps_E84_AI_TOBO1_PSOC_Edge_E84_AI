@@ -36,7 +36,8 @@
     inferMs: { v: 60, min: 20, max: 500, step: 10, unit: 'ms', label: '84E 每帧耗时', why: '边扫描边跟踪时每帧回传一次。指标是推理 ≤50 ms，加上模板匹配和串口未实测' },
     humanRecall: { v: 0.925, min: 0.3, max: 1, step: 0.005, unit: '', label: '84E 识别出人的概率', why: '模型 v2 按场景留出，漏检 7.5%，未实拍' },
     falsePositive: { v: 0.076, min: 0, max: 0.5, step: 0.004, unit: '', label: '84E 误报率', why: '模型 v2 按场景留出 7.6%，未实拍' },
-    powerLimitA: { v: 3, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '电源可供电流', why: '舵机专用充电宝（东华崛 10000 mAh 不休眠款）标 5V⎓3A，不是实测值。到货后用 USB 电流表测了再填' },
+    powerLimitA: { v: 8, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '舵机支路限流', why: '外置配电设计目标，非整机实测' },
+    boardA: { v: 1.5, min: 0, max: 4, step: 0.1, unit: 'A', label: '四板合计负载', why: '开发板支路按 5 V / 3 A 设计，含外设，待实测' },
     servoMoveA: { v: 0.25, min: 0.05, max: 0.8, step: 0.01, unit: 'A', label: '舵机转动电流', why: '9g 舵机轻载经验值；SER0046、FS90MG 未实测' },
     servoSurgeA: { v: 0.8, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: '飞特 FS90MG 标称堵转 800 mA，DFRobot 270° 舵机没查到，按相同估计，未实测' },
     servoHoldA: { v: 0.03, min: 0, max: 0.3, step: 0.01, unit: 'A', label: '舵机保持电流', why: '静止保持位置时，云台有偏心负载会更大，未实测' },
@@ -50,10 +51,15 @@
   };
   // 舵机电源经过的路径。电阻是经验估计（面包板触点和杜邦线），未实测
   var POWER_PATHS = {
-    drv: { label: 'PCA9685 驱动板（方案）', ohm: 0.15, ratedA: 5, why: '舵机电流从充电宝经 USB 转端子线进驱动板 V+，信号由驱动板产生（WIRING.md 第 7 节）。选 0.75 平方全铜线，电阻主要在 USB 插头触点，按 0.15 Ω 估' },
+    drv: { label: '外置七路配电（候选）', ohm: 0.15, ratedA: 8, why: '单口 PD 20 V / 3 A，经保护后分别降压至 5 V。四口 USB 支路 3 A，舵机支路 8 A，正极分开、信号共地。PCA9685 只输出 PWM，V+ 留空。沿用 0.15 Ω 假设，未实测' },
     bb: { label: '面包板（对比，不采用）', ohm: 0.5, ratedA: 1.0, why: '舵机电流走面包板电源轨和杜邦线，只用来对比' }
   };
   // 外观：靠墙设备占的深度（cm）和门的位置。场景路线不能穿过它们，test_live_sim.js 会检查
+  // 仅做容量预算，不把预留量当成负载或真实保护动作。
+  function budget(p, servoA) {
+    var inputW = 5 * (p.boardA + servoA) / 0.85;
+    return { inputW: inputW, reserveW: inputW * 1.3, over: p.boardA > 3 || servoA > Math.min(p.powerLimitA, 8) || inputW * 1.3 > 60 };
+  }
   var ENV_CLEAR = { n: 45, s: 3, e: 34, eMaxY: 20, w: 12 };
   var ENV_DOORS = [{ side: 'w', y0: 165, y1: 295 }, { side: 'e', y0: 240, y1: 320 }];
   var RADAR_EDGE_DEG = 30;   // 与固件 RADAR_EDGE_IGNORE_DEG 一致，test_live_sim.js 会查实际扫描范围
@@ -95,11 +101,11 @@
       if (/^A\./.test(f)) return { flags: ['espTx0', 'espRx0'], text: 'ESP32-A 断电，两个方向都不通' + '。它做主板时目标会改派给另一块空闲板' };
       if (/^B\./.test(f)) return { flags: ['espTx1', 'espRx1'], text: 'ESP32-B 断电，两个方向都不通' + '。它做主板时目标会改派给另一块空闲板' };
       if (/^E\./.test(f)) return { flags: ['e84Tx', 'e84Rx'], text: '84E 断电，H7 会报 84E 超时，目标一直无法确认' };
-      if (/^CHG\./.test(f)) return { flags: ['servoPower'], text: '舵机电源断开，全部舵机停在当前角度' };
       if (/^H7\./.test(f)) return { flags: [], text: 'H7 断电，整机停止。仿真里 H7 固件不会因此停下，这个后果没有建模' };
       return { flags: [], text: '只影响调试串口，日志看不到了，系统行为不变' };
     }
     if (n.group === 'i2c') return { flags: ['servoBus'], text: '驱动板收不到命令，7 只舵机停在最后的角度，固件以为它们转到位了。H7 每秒报一次 I2C 错误，接回后自动恢复' };
+    if (n.group === 'power' && /^PD\.B/.test(f)) return { flags: ['boardsOff'], text: '四板断电，冻结控制流程；恢复时继续，未模拟重启' };
     if (n.group === 'power') return { flags: ['servoPower'], text: '所有舵机失去电源或参考地，全部停在当前角度' };
     return { flags: [], text: '只影响调试串口，日志看不到了，系统行为不变' };
   }
@@ -456,8 +462,15 @@
     b.lost = !!lost;
     b.sent++;
     if (this.flags['espRx' + b.i]) return;
+    // 院赛对照：首次锁定 3 秒后开始，周期 5 秒，只阻断双板到 H7 的结果。
+    var m = this.metrics;
+    if (this.outageMs && m.lockAt !== null && (this.t - m.lockAt) % 5000 >= 3000 &&
+        (this.t - m.lockAt) % 5000 < 3000 + this.outageMs) return;
     var id = b.id;
-    this.send(function () { self.fw.fw_on_esp(b.i, id, xmm, ymm, pan, tiltCtrl, lost); }, b.i + 1);
+    this.send(function () {
+      m.lastRx = self.t;
+      self.fw.fw_on_esp(b.i, id, xmm, ymm, pan, tiltCtrl, lost);
+    }, b.i + 1);
   };
 
   /* ---------- 推进 ---------- */
@@ -521,6 +534,7 @@
   };
   World.prototype.inRoom = function (o) { var r = this.room; return o.x > r.x0 && o.x < r.x1 && o.y > r.y0 && o.y < r.y1; };
   World.prototype.step = function () {
+    if (this.flags.boardsOff) return;
     this.t++;
     this.stepActors();
     var self = this;
@@ -539,6 +553,7 @@
       m.presentMs++;
       var on = this.boards.some(function (b) { return b.actor && b.actor.kind === 'person' && b.state === 'tracking' && !b.lost; });
       if (on) m.trackedMs++;
+      if (m.lockAt !== null) m.maxGap = Math.max(m.maxGap || 0, this.t - (m.lastRx || m.lockAt));
     }
   };
   World.prototype.fwReady = function () { return this.metrics.bgAt !== null || this.scriptNoBg; };
@@ -651,6 +666,7 @@
       { name: '边界接力成功', target: '≥90%', value: pct(ho) + '（' + sum.hoStart + ' 次）', pass: ho === null ? null : ho >= 0.9 },
       { name: '跟踪帧率', target: '≥25 fps', value: fps === null ? '无数据' : fps.toFixed(1) + ' fps，取决于填的参数', pass: null }   // 帧率是模型的输入，判定没有意义
     ];
+    sum.trials = trials;
     return sum;
   }
   // opts：module、layout、params、scene、n、seed、cuts、furniture、room、durMs、onProgress(已完成, 总数)
@@ -660,6 +676,7 @@
     function one(i) {
       if (i >= n) return Promise.resolve(summarize(trials));
       var w = new World({ module: opts.module, layout: opts.layout, params: opts.params, seed: seed + i, keepLog: false, powerPath: opts.powerPath });
+      w.outageMs = opts.outageMs || 0;
       if (opts.room) w.room = opts.room;
       (opts.cuts || []).forEach(function (c) { w.setCut(c, true); });
       Object.keys(opts.faults || {}).forEach(function (k) { if (opts.faults[k]) w.setFault(k, true); });
@@ -677,6 +694,28 @@
     return one(0);
   }
 
-  var api = { ENV_CLEAR: ENV_CLEAR, ENV_DOORS: ENV_DOORS, RADAR_EDGE_DEG: RADAR_EDGE_DEG, POWER_PATHS: POWER_PATHS, POWER: POWER, runTrials: runTrials, World: World, PARAMS: PARAMS, PRESETS: PRESETS, SCENES: SCENES, ESP: ESP, presetParams: presetParams, netEffect: netEffect };
+  // 固定布局、典型参数和每轮两次计划交接，不沿用界面中的自定义故障。
+  async function compareOrbit(module, n, progress) {
+    var cases = [0, 500, 1000, 2000], rows = [];
+    var csv = ['种子,周期中断ms,首次锁定ms,在场ms,跟踪ms,最长结果空窗ms,计划交接,触发次数,完成次数,舵机峰值A,含余量输入W'];
+    for (var i = 0; i < cases.length; i++) {
+      var params = presetParams('typical');
+      var r = await runTrials({ module: module, scene: 'orbit', params: params, n: n, outageMs: cases[i],
+        onProgress: function (j) { if (progress) progress(i * n + j, cases.length * n); } });
+      var locks = [], completed = 0;
+      r.trials.forEach(function (m, j) {
+        if (m.lockMs !== null && m.lockMs >= 0) locks.push(m.lockMs);
+        completed += Math.min(2, m.handover);
+        csv.push([j + 1, cases[i], m.lockMs, m.presentMs, m.trackedMs, m.maxGap, 2, m.hoStart,
+          m.handover, m.peakA.toFixed(3), budget(params, m.peakA).reserveW.toFixed(2)].join(','));
+      });
+      locks.sort(function (a, b) { return a - b; });
+      var mid = Math.floor(locks.length / 2);
+      rows.push({ outage: cases[i], coverage: r.coverage, planned: 2 * n, completed: completed, started: r.hoStart,
+        median: locks.length ? (locks[mid] + locks[(locks.length - 1) - mid]) / 2 : null });
+    }
+    return { rows: rows, csv: csv.join('\r\n') };
+  }
+  var api = { compareOrbit: compareOrbit, budget: budget, ENV_CLEAR: ENV_CLEAR, ENV_DOORS: ENV_DOORS, RADAR_EDGE_DEG: RADAR_EDGE_DEG, POWER_PATHS: POWER_PATHS, POWER: POWER, runTrials: runTrials, World: World, PARAMS: PARAMS, PRESETS: PRESETS, SCENES: SCENES, ESP: ESP, presetParams: presetParams, netEffect: netEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Sim3DWorld = api;
 })(this);

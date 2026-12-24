@@ -210,7 +210,7 @@ window.Sim3DModel = (function () {
       s.text(0, -3.0, key === 'A' ? 'ESP32-A' : 'ESP32-B', 0.09, '#8fd');
     }, renderer);
     usbC(g, -0.55, H / 2 - 0.36); usbC(g, 0.55, H / 2 - 0.36);
-    reg.pin(g, key + '.USB', 0.55, H / 2 + 0.01, [0, 1, 0], USB_C_LEN, 'USB（OTG 口）', { z: 0.17, noBase: true, noPin: true, note: '现在由充电宝从这里供电。烧录或看日志时改插 TTL 口' });
+    reg.pin(g, key + '.USB', 0.55, H / 2 + 0.01, [0, 1, 0], USB_C_LEN, 'USB（OTG 口）', { z: 0.17, noBase: true, noPin: true, note: '由四口分配支路供电。烧录或看日志时改插 TTL 口' });
     chip(g, 1.05, 0.5, 0, 1.8, 0.09, true, 'CH343', renderer);
     button(g, -0.62, 2.28); button(g, 0.78, 2.28);
     box(g, 0.14, 0.12, 0.05, std(0xf4f4f4), -0.25, 1.15, 0.03);
@@ -477,23 +477,39 @@ window.Sim3DModel = (function () {
     return g;
   }
 
-  // 充电宝，外形示意。2026-11-29 选定 3 只（WIRING.md 第 7 节）：开发板两只各带两块板（百创鑫 20000 mAh 22.5W），
-  // 舵机一只（东华崛 10000 mAh 5V3A 不休眠款）。model 是型号，note 是 USB 口的说明
-  function powerBank(parent, reg, renderer, prefix, title, ports, model, note) {
+  // 保护、降压与配电按支路合并示意，尺寸不用于加工。
+  function supply(parent, reg, renderer, prefix, title, ports, model, note) {
     var g = new T.Group(); parent.add(g);
     box(g, 14, 7, 1.6, std(0x23272d, 0.55), 0, 0, 0.8);
     var top = new T.Group(); top.position.z = 1.61; g.add(top);
     pcb(top, 13.4, 6.4, '#2b3038', function (s) {
-      s.text(-1, 1.0, '充电宝', 0.42, '#e8e8e4', 'center', 0, true);
+      s.text(-1, 1.0, prefix === 'PD' ? 'PD 单口 + 输入保护' : '5 V 独立降压', 0.42, '#e8e8e4', 'center', 0, true);
       s.text(-1, -0.15, title, 0.26, '#9aa3ad', 'center', 0, false);
       if (model) s.text(-1, -1.1, model, 0.22, '#9aa3ad', 'center', 0, false);
     }, renderer);
+    function terminal(id, x, y, label) {
+      box(g, 0.55, 0.55, 0.34, std(id.includes('+') || id[0] === 'V' ? 0xd44732 : 0x17715d, 0.6), x, y, 1.84);
+      reg.pin(g, prefix + '.' + id, x, y, [0, 0, 1], 0.12, label, { z: 2.01, noBase: true, noPin: true, note: note });
+    }
+    ['+', '-'].forEach(function (sign, i) {
+      if (prefix === 'PD') {
+        terminal('B' + sign, -5.8, 1 - i, '保护后 → 开发板降压输入 ' + sign);
+        terminal('S' + sign, 5.8, 1 - i, '保护后 → 舵机降压输入 ' + sign);
+      } else terminal('IN' + sign, -5.8, 1 - i, '降压前输入 ' + sign);
+    });
+    if (prefix === 'DIST') {
+      for (var i = 0; i < 7; i++) {
+        terminal('V' + i, 5.9, 2.4 - 0.8 * i, '舵机 ' + i + ' 正极 5 V');
+        terminal('G' + i, 5.1, 2.4 - 0.8 * i, '舵机 ' + i + ' 负极');
+      }
+      terminal('REF', 4, 0, '信号参考地');
+    }
     ports.forEach(function (q) {
       // USB-A 母口：金属外壳嵌在侧面，里面一条塑料舌片
       box(g, 0.5, 1.3, 0.58, METAL, 6.78, q[1], 0.8, false);
       box(g, 0.04, 1.14, 0.44, BLACK, 7.02, q[1], 0.8, false);
       box(g, 0.06, 1.0, 0.16, std(0x2a63c8, 0.5), 7.03, q[1], 0.86, false);
-      reg.pin(g, prefix + '.' + q[0], 7.0, q[1], [1, 0, 0], USB_A_LEN, 'USB-A 母口 ' + q[0], { z: 0.8, noBase: true, noPin: true, note: note || 'USB-A 母口，插充电线的 USB-A 公头。电流小时部分充电宝会自动断电，上板要试' });
+      reg.pin(g, prefix + '.' + q[0], 7.0, q[1], [1, 0, 0], USB_A_LEN, 'USB-A 母口 ' + q[0], { z: 0.8, noBase: true, noPin: true, note: note });
     });
     return g;
   }
@@ -519,7 +535,7 @@ window.Sim3DModel = (function () {
         if (i < 7) {
           var id = ['S', 'V', 'G'][r] + i;
           reg.pin(g, 'PCA.' + id, colX(i), y, [0, 0, 1], 0.6, '通道 ' + i + ' ' + ['PWM', 'V+', 'GND'][r],
-            { note: r === 0 ? '舵机插头黄线（信号）插这一排' : (r === 1 ? '红线。这一排都接 V+ 端子' : '棕线。这一排都接 GND') });
+            { note: r === 0 ? '只接信号线' : '留空，红棕线接外置配电板' });
         }
       });
     }
@@ -527,12 +543,12 @@ window.Sim3DModel = (function () {
     var sideIds = ['GND', 'OE', 'SCL', 'SDA', 'VCC', 'VH'];
     side.forEach(function (n, i) {
       reg.pin(g, 'PCA.' + sideIds[i], -2.95, 0.64 - i * P, [-1, 0, 0.3], 0.55, n,
-        { note: n === 'OE' ? '不接：板上下拉，输出常开' : (n === 'V+' ? '不接：舵机电源走绿色端子' : (n === 'VCC' ? '接 H7 的 3.3 V，只给芯片供电' : '')) });
+        { note: n === 'OE' ? '不接：板上下拉，输出常开' : (n === 'V+' ? '留空，舵机由外置配电板供电' : (n === 'VCC' ? '接 H7 的 3.3 V，只给芯片供电' : '')) });
     });
     chip(g, 0.9, 0.5, 0.6, -0.75, 0.1, true, 'PCA9685', renderer);
     box(g, 0.9, 0.75, 0.75, std(0x2d9a4e, 0.5), 2.0, -0.6, 0.38);   // V+ 端子
-    reg.pin(g, 'PCA.VP', 1.78, -0.6, [0, 0, 1], 0.1, 'V+ 端子 +', { z: 0.8, noBase: true, note: '舵机电源 5 V 正极。电容标 10 V，不能接高于 6 V 的电' });
-    reg.pin(g, 'PCA.VN', 2.22, -0.6, [0, 0, 1], 0.1, 'V+ 端子 −', { z: 0.8, noBase: true, note: '舵机电源负极' });
+    reg.pin(g, 'PCA.VP', 1.78, -0.6, [0, 0, 1], 0.1, 'V+ 端子 +', { z: 0.8, noBase: true, note: '留空，不作供电输入' });
+    reg.pin(g, 'PCA.VN', 2.22, -0.6, [0, 0, 1], 0.1, 'V+ 端子 −', { z: 0.8, noBase: true, note: '端子留空，逻辑排针 GND 共地' });
     cyl(g, 0.4, 0.9, std(0x15171a, 0.4), -1.9, -0.75, 0.45, 18);       // 1000 µF
     return g;
   }
@@ -572,6 +588,11 @@ window.Sim3DModel = (function () {
     box(tilt, pw, 0.25, ph, (opt.metal || opt.acrylic) ? std(0xcfe8f5, 0.15) : mat, cx, 1.6, opt.mountZ);
     var so = opt.standoff;
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) {
+      if (key !== 'E' && s[1] < 0) {
+        // 下部绝缘支撑，不假设下方有安装孔。
+        box(tilt, 0.55, so, 0.38, mat, cx + s[0] * 1.1, 1.72 + so / 2, opt.mountZ - 2.75);
+        return;
+      }
       box(tilt, 0.22, so, 0.22, std(0xf2f2ee, 0.6), cx + s[0] * (opt.board[0] / 2 - 0.3), 1.72 + so / 2, opt.mountZ + s[1] * (opt.board[1] / 2 - 0.3));
     });
     // 板面朝前（本地 +y）：板 x → 世界 -x，板 y → 世界 +z，板 z → 世界 +y
@@ -601,14 +622,16 @@ window.Sim3DModel = (function () {
     // 按照片放在雷达旁边，USB 插头朝外
     var pca = pcaBoard(scene, reg, renderer); pca.position.set(11, -11, 0.3); R.parts.PCA = pca;
     var hub = usbSource(scene, reg, renderer, 'HUB', '电脑（看日志）', ['TTL'], '只给 USB-TTL 用，看日志和发命令'); hub.position.set(-7, -19.5, 0); R.parts.HUB = hub;
-    var boardNote = 'USB-A 母口，插充电线的 USB-A 公头。一只充电宝带两块板（合计约 0.5 A 以上，估计），一般不会自动断电；上板空放 2 分钟确认。两个口要能同时输出';
-    var bank = powerBank(scene, reg, renderer, 'BANK', 'ESP32 供电', [['A', 1.5], ['B', -1.5]], '20000 mAh 22.5W', boardNote); bank.position.set(10, 10, 0); bank.rotation.z = -Math.PI / 2; R.parts.BANK = bank;
-    var bank2 = powerBank(scene, reg, renderer, 'BANK2', 'H7 / 84E 供电', [['H7', -1.5], ['E', 1.5]], '20000 mAh 22.5W', boardNote); bank2.position.set(14.5, -21, -0.5); bank2.rotation.z = Math.PI; R.parts.BANK2 = bank2;
-    var chg = powerBank(scene, reg, renderer, 'CHG', '舵机专用', [['S', 0]], '10000 mAh 5V3A 不休眠',
-      '5V⎓3A 口（要单口 3 A），插 USB 转端子线（0.75 平方）。不休眠款：舵机静止时电流很小也不自动断电。不和开发板共用'); chg.position.set(27, -12, -0.5); chg.rotation.z = Math.PI; R.parts.CHG = chg;
+    R.parts.PD = supply(scene, reg, renderer, 'PD', '候选电源，未验证', [], '20 V × 3 A', '单口 PD、取电和保护合并示意，掉档应关断负载');
+    R.parts.PD.position.set(13, -27, -0.5);
+    R.parts.USB4 = supply(scene, reg, renderer, 'USB4', '开发板 · 四口保护', [['A', 2.4], ['B', 0.8], ['H7', -0.8], ['E', -2.4]], '3 A', '开发板独立稳压，四口分配保护');
+    R.parts.USB4.position.set(-6, -29, -0.5);
+    R.parts.DIST = supply(scene, reg, renderer, 'DIST', '舵机 · 七路配电', [], '8 A', '舵机独立稳压，分支保险，不经 PCA9685 或面包板');
+    R.parts.DIST.position.set(27, -15, -0.5);
+    R.parts.DIST.rotation.z = Math.PI;
 
     // ESP32-A / B：9g 尼龙云台，板子摄像头那头朝下；排针朝后，尼龙柱要留出杜邦线头的长度
-    var espOpt = { metal: false, plate: [3.2, 2.4], board: [2.86, 6.1], standoff: 2.1, mountZ: 1.9, lens: [0, -2.2, 0.91] };
+    var espOpt = { metal: false, plate: [3.5, 6.4], board: [2.86, 6.1], standoff: 2.0, mountZ: 1.9, lens: [0, -2.2, 0.91] };
     var ga = gimbal(scene, reg, 'A', 'ESP32-A', renderer, espOpt), gb = gimbal(scene, reg, 'B', 'ESP32-B', renderer, espOpt);
     esp32(ga.mount, reg, 'A', renderer); esp32(gb.mount, reg, 'B', renderer);
     R.gimA = ga; R.gimB = gb;

@@ -4,7 +4,7 @@
 'use strict';
 const path = require('path');
 const fw = require(path.join(__dirname, '..', 'sim_3d', 'firmware_wasm.js'));
-const { presetParams, runTrials, SCENES, POWER_PATHS } = require(path.join(__dirname, '..', 'sim_3d', 'world.js'));
+const { budget, presetParams, runTrials, SCENES, POWER_PATHS } = require(path.join(__dirname, '..', 'sim_3d', 'world.js'));
 
 async function main() {
   const mod = await WebAssembly.compile(Buffer.from(fw.base64, 'base64'));
@@ -18,7 +18,7 @@ async function main() {
     const probe = await runTrials({ module: mod, params: Object.assign({}, p, { powerLimitA: 50 }), scene, n, powerPath: 'bb' });
     const r = await runTrials({ module: mod, params: Object.assign({}, p, { powerLimitA: 50 }), scene, n, powerPath: 'drv' });
     r.overA1 = probe.ratedMs;   // 面包板额定就是 1 A
-    need.push({ 场景: SCENES[scene].label, 平均A: +(r.sumA / r.powerMs).toFixed(2), 峰值A: +r.peakA.toFixed(2), '超过1A的时间': (r.overA1 / r.powerMs * 100).toFixed(1) + '%' });
+    need.push({ 场景: SCENES[scene].label, 平均A: +(r.sumA / r.powerMs).toFixed(2), 峰值A: +r.peakA.toFixed(2), 含余量输入W: +budget(p, r.peakA).reserveW.toFixed(1), '面包板超过1A的时间': (r.overA1 / r.powerMs * 100).toFixed(1) + '%' });
   }
   console.table(need);
 
@@ -26,7 +26,7 @@ async function main() {
   for (const scene of scenes) {
     const rows = [];
     for (const pathName of Object.keys(POWER_PATHS)) {
-      for (const limit of [1, 1.5, 2, 3, 5]) {
+      for (const limit of [1, 1.5, 2, 3, 5, 8]) {
         const p = presetParams('typical');
         p.powerLimitA = limit;
         const r = await runTrials({ module: mod, params: p, scene, n, powerPath: pathName });
