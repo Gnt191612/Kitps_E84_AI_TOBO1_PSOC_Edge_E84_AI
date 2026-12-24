@@ -155,6 +155,7 @@
   /* ---------- 世界 ---------- */
   function World(opts) {
     opts = opts || {};
+    this.lab = opts.lab;
     this.module = opts.module;              // 编译好的 WebAssembly.Module
     this.layout = opts.layout || { a: { x: -20, y: 0, z: 0, off: -90 }, b: { x: 20, y: 0, z: 0, off: 90 }, e: { x: 0, y: 0, z: 20, off: 0 }, r: { x: 0, y: 20, z: 0, off: 0 } };
     this.params = opts.params || presetParams('typical');
@@ -177,10 +178,17 @@
     var self = this;
     this.rng = new Rng(this.seed);
     this.t = 0;
+    this.schedule = [];
+    this.busy84 = 0;
+    this.maskStart = this.maskEnd = this.recoveredAt = null;
     this.log = [];
     this.servos = {};
     this.power = { a: 0, v: POWER.SRC_V, f: 1, each: {} };
     this.uart = [];
+    // 0 为识别板，1、2 为 A、B。只统计识别/跟踪任务，不把释放命令算作一次申请。
+    this.links = [0, 1, 2].map(function () {
+      return { since: null, commands: 0, accepted: 0, produced: 0, received: 0, lastRx: null, lastGood: null, goodId: null };
+    });
     this.e84 = null;
     this.lastConf = null;
     this.boards = [0, 1].map(function (i) {
@@ -227,6 +235,13 @@
   World.prototype.noteEvent = function (line) {
     if (line.charAt(0) !== '$') return;
     var p = line.split(','), m = this.metrics, name = p[2], t = +p[1];
+    if (this.blackout && name === 'LOCK' && this.maskStart === null) {
+      this.maskStart = this.t + 1000;
+      this.maskEnd = this.maskStart + this.blackout;
+      this.maskId = +p[3];
+    }
+    if (this.maskEnd && this.t >= this.maskEnd && this.recoveredAt === null &&
+        (name === 'RELOCK' || name === 'LOCK') && +p[3] === this.maskId) this.recoveredAt = this.t;
     if (name === 'BGOK' && m.bgAt === null) m.bgAt = t;
     else if (name === 'CAND') {
       m.cand++;
@@ -340,9 +355,13 @@
 
   /* ---------- 84E：边扫描边跟踪，每帧回传置信度和目标在画面中的位置 ---------- */
   World.prototype.cmd84e = function (id, angle, width, dmin, dmax) {
+    var link = this.links[0];
+    link.commands++;
     if (this.flags.e84Tx) return;
     var self = this;
     this.send(function () {
+      link.accepted++;
+      if (!self.e84 || self.e84.id !== id) link.since = self.t;
       self.e84 = { id: id, angle: angle, dist: (dmin + dmax) / 2, next: self.t + self.params.inferMs, actor: null };
     });
   };
@@ -389,17 +408,26 @@
       y = ESP.HEIGHT_PX / 2 + r.gauss() * P.trackNoisePx;
     }
     this.lastConf = { conf: conf, t: this.t, what: cur ? cur.o.kind : null, x: x, y: y };
+    var link = this.links[0];
+    link.produced++;
     if (this.flags.e84Rx) return;
     var id = c.id, dist = c.dist, angle = c.angle;
-    this.send(function () { self.fw.fw_on_84e(id, conf, x, y, dist, angle); }, 0);
+    this.send(function () {
+      link.received++;
+      link.lastRx = self.t;
+      self.fw.fw_on_84e(id, conf, x, y, dist, angle);
+    }, 0);
   };
 
   /* ---------- ESP32 ---------- */
   World.prototype.cmdTrack = function (e, angle, dist, id) {
+    var link = this.links[e + 1];
+    link.commands++;
     if (this.flags['espTx' + e]) return;
     var b = this.boards[e], self = this;
     this.send(function () {
-      if (b.id !== id) { b.actor = null; b.pid = newPid(); }
+      link.accepted++;
+      if (b.id !== id) { b.actor = null; b.pid = newPid(); link.lastGood = null; link.since = self.t; }
       else if (b.state === 'lost') b.actor = null;   // 同一目标重发：丢失时以 H7 给的位置重新建模
       b.id = id; b.state = 'tracking'; b.miss = 0; b.rel = angle; b.pending = true;
     });
@@ -434,12 +462,21 @@
       v = this.visible(b.actor, m.x, m.y, h, P.maxTrackCm);
       if (v && Math.abs(vertErr(b.trackH, v.d)) >= halfV) v = null;
     }
-    if (v && this.rng.next() < P.trackMiss) v = null;
+    if (this.maskEnd && this.t >= this.maskStart && this.t < this.maskEnd) v = null;
+    if (v && !this.vision && this.rng.next() < P.trackMiss) v = null;
+    var match = null;
+    if (this.vision) {
+      var x0 = v ? ESP.WIDTH_PX / 2 + v.err * ESP.WIDTH_PX / ESP.FOV : 0;
+      var y0 = v ? ESP.HEIGHT_PX / 2 - vertErr(b.trackH, v.d) * ESP.HEIGHT_PX / ESP.FOV_V : 0;
+      match = this.vision[b.i].process(this.t, x0, y0, !!v, b.pending, b.id, this.contrast);
+      b.pending = false;
+      if (!match) v = null;
+    }
 
     var lost = 1, xmm = 0, ymm = ESP.CENTER_Y, pan = b.pid.out, tiltCtrl = b.pid.outY;
     if (v) {
       b.miss = 0; b.state = 'tracking'; lost = 0;
-      var px = ESP.WIDTH_PX / 2 + v.err * (ESP.WIDTH_PX / ESP.FOV) + this.rng.gauss() * P.trackNoisePx;
+      var px = match ? match.x : ESP.WIDTH_PX / 2 + v.err * (ESP.WIDTH_PX / ESP.FOV) + this.rng.gauss() * P.trackNoisePx;
       xmm = px * ESP.MM_PER_PX;
       // tracking/closed_loop.c
       var err = xmm - ESP.CENTER_X, pid = b.pid;
@@ -448,7 +485,7 @@
       pid.out = Math.max(-ESP.CTRL_MAX, Math.min(ESP.CTRL_MAX, out));
       pid.px = err;
       pan = pid.out;
-      var py = ESP.HEIGHT_PX / 2 - vertErr(b.trackH, v.d) * (ESP.HEIGHT_PX / ESP.FOV_V) + this.rng.gauss() * P.trackNoisePx;
+      var py = match ? match.y : ESP.HEIGHT_PX / 2 - vertErr(b.trackH, v.d) * (ESP.HEIGHT_PX / ESP.FOV_V) + this.rng.gauss() * P.trackNoisePx;
       ymm = py * ESP.MM_PER_PX;
       var ey = ymm - ESP.CENTER_Y;
       pid.iy = Math.max(-ESP.I_LIMIT, Math.min(ESP.I_LIMIT, pid.iy + ey));
@@ -461,6 +498,8 @@
     }
     b.lost = !!lost;
     b.sent++;
+    var link = this.links[b.i + 1];
+    link.produced++;
     if (this.flags['espRx' + b.i]) return;
     // 院赛对照：首次锁定 3 秒后开始，周期 5 秒，只阻断双板到 H7 的结果。
     var m = this.metrics;
@@ -468,6 +507,9 @@
         (this.t - m.lockAt) % 5000 < 3000 + this.outageMs) return;
     var id = b.id;
     this.send(function () {
+      link.received++;
+      link.lastRx = self.t;
+      if (!lost && b.id === id) { link.lastGood = self.t; link.goodId = id; }
       m.lastRx = self.t;
       self.fw.fw_on_esp(b.i, id, xmm, ymm, pan, tiltCtrl, lost);
     }, b.i + 1);
@@ -544,6 +586,8 @@
     this.stepBoard(this.boards[0]);
     this.stepBoard(this.boards[1]);
     this.fw.fw_step();
+    if (this.e84 && this.metrics.bgAt !== null) this.busy84++;
+    if (this.lab && this.t % 10 === 0) this.lab.record(this);
 
     // 剧本和指标
     while (this.script.length && this.fwReady() && this.t >= this.scriptBase() + this.script[0].at) this.script.shift().run(this);
@@ -677,6 +721,10 @@
       if (i >= n) return Promise.resolve(summarize(trials));
       var w = new World({ module: opts.module, layout: opts.layout, params: opts.params, seed: seed + i, keepLog: false, powerPath: opts.powerPath });
       w.outageMs = opts.outageMs || 0;
+      if (opts.visionFactory) {
+        w.vision = [opts.visionFactory(), opts.visionFactory()];
+        w.contrast = opts.contrast;
+      }
       if (opts.room) w.room = opts.room;
       (opts.cuts || []).forEach(function (c) { w.setCut(c, true); });
       Object.keys(opts.faults || {}).forEach(function (k) { if (opts.faults[k]) w.setFault(k, true); });
@@ -716,6 +764,45 @@
     }
     return { rows: rows, csv: csv.join('\r\n') };
   }
-  var api = { compareOrbit: compareOrbit, budget: budget, ENV_CLEAR: ENV_CLEAR, ENV_DOORS: ENV_DOORS, RADAR_EDGE_DEG: RADAR_EDGE_DEG, POWER_PATHS: POWER_PATHS, POWER: POWER, runTrials: runTrials, World: World, PARAMS: PARAMS, PRESETS: PRESETS, SCENES: SCENES, ESP: ESP, presetParams: presetParams, netEffect: netEffect };
+  // 同一路径、同一随机种子，每次仅断一根线。用无故障轮次定位首条任务的发送时刻。
+  async function inspectLinks(module, nets, duration) {
+    var params = presetParams('typical');
+    async function start() {
+      var w = new World({ module: module, params: params, seed: 1, keepLog: false });
+      await w.loadScene('orbit');
+      return w;
+    }
+    var ref = await start(), first = [], rows = [];
+    while (ref.t < 65000 && first.filter(Boolean).length < 3) {
+      ref.step();
+      ref.links.forEach(function (l, i) { if (l.commands && !first[i]) first[i] = ref.t; });
+    }
+    if (first.filter(Boolean).length !== 3) throw Error('基线没有覆盖三块板的任务');
+    var csv = ['线路,起点,终点,断开时刻ms,中断ms,发送任务,送达任务,生成结果,收到结果,恢复后首包ms,恢复后首个未丢失位置ms,恢复后新锁定事件ms'];
+    for (var n of nets) {
+      var index = ['uart84', 'uartA', 'uartB'].indexOf(n.group);
+      if (index < 0 || netEffect(n).flags.length !== 1) continue;
+      var w = await start(), link = w.links[index];
+      var at = first[index] - 100;
+      w.advance(at);
+      w.setCut(n, true);
+      w.advance(duration);
+      var sample = Object.assign({}, link), locks = w.metrics.lock;
+      w.setCut(n, false);
+      var packet = null, position = null, lock = null;
+      for (var t = 1; t <= 15000; t++) {
+        w.step();
+        if (packet === null && link.received > sample.received) packet = t;
+        if (position === null && link.lastGood !== null && link.lastGood > at + duration) position = t;
+        if (lock === null && w.metrics.lock > locks) lock = t;
+      }
+      rows.push({ net: n, sample: sample, packet: packet, position: position, lock: lock, index: index });
+      csv.push([n.title, n.from, n.to, at, duration, sample.commands, sample.accepted,
+        sample.produced, sample.received, packet, position, lock].join(','));
+      await new Promise(function (resolve) { setTimeout(resolve, 0); });
+    }
+    return { rows: rows, csv: csv.join('\r\n') };
+  }
+  var api = { inspectLinks: inspectLinks, compareOrbit: compareOrbit, budget: budget, ENV_CLEAR: ENV_CLEAR, ENV_DOORS: ENV_DOORS, RADAR_EDGE_DEG: RADAR_EDGE_DEG, POWER_PATHS: POWER_PATHS, POWER: POWER, runTrials: runTrials, World: World, PARAMS: PARAMS, PRESETS: PRESETS, SCENES: SCENES, ESP: ESP, presetParams: presetParams, netEffect: netEffect };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Sim3DWorld = api;
 })(this);

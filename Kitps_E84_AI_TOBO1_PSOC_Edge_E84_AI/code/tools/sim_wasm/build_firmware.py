@@ -70,7 +70,7 @@ def clang_path():
     return sdk, exe
 
 
-def build():
+def compile_h7(extra_flags=()):
     sdk, clang = clang_path()
     flags = ["--target=wasm32-wasi", "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"),
              "-std=c11", "-O2", "-ffunction-sections", "-fdata-sections",
@@ -84,9 +84,13 @@ def build():
     with tempfile.TemporaryDirectory(dir=os.path.join(REPO, ".tools")) as tmp:
         wasm = os.path.join(tmp, "firmware.wasm")
         env = dict(os.environ, TMP=tmp, TEMP=tmp)
-        cmd = [clang] + flags + [os.path.join(HERE, "sim_host.c"), os.path.join(TESTS, "stubs", "pca9685_fake.c")] + [os.path.join(H7, s) for s in SOURCES] + ["-o", wasm] + link
+        cmd = [clang] + flags + list(extra_flags) + [os.path.join(HERE, "sim_host.c"), os.path.join(TESTS, "stubs", "pca9685_fake.c")] + [os.path.join(H7, s) for s in SOURCES] + ["-o", wasm] + link
         subprocess.run(cmd, check=True, env=env)
-        data = open(wasm, "rb").read()
+        return open(wasm, "rb").read()
+
+
+def build():
+    data = compile_h7()
     b64 = base64.b64encode(data).decode()
     lines = [b64[i:i + 120] for i in range(0, len(b64), 120)]
     body = ",\n".join('"%s"' % line for line in lines)

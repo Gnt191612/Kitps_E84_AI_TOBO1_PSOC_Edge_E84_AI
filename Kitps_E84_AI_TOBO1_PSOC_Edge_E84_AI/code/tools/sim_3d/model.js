@@ -602,7 +602,9 @@ window.Sim3DModel = (function () {
     tilt.add(mount);
     var L = opt.lens, cam = new T.Vector3(cx - L[0], mount.position.y + L[2], opt.mountZ + L[1]);
     // camRise：摄像头比云台底座高多少，applyLayout 用它算 84E 立柱高度
-    return { base: base, body: body, pan: pan, tilt: tilt, mount: mount, cam: cam, camRise: 2.9 + TILT_AXIS.z + cam.z };
+    var profile = { forward: 16, up: opt.mountZ * 10, depth: 2.5, height: ph * 10,
+      blocks: [['转盘', 0, -17.8, 26, 2.5], ['侧板', 0, -3, 17, 30], ['轴座', 0, -8, 17, 20], ['俯仰舵机', 0, -5, 12.2, 22.8]] };
+    return { profile: profile, base: base, body: body, pan: pan, tilt: tilt, mount: mount, cam: cam, camRise: 2.9 + TILT_AXIS.z + cam.z };
   }
 
   function build(scene, cfg, renderer) {

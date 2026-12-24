@@ -80,7 +80,11 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 .camMark{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #3fb950;display:none}
 .camMark.lost{border-color:#f85149}
 .pass{color:var(--r)}.fail{color:var(--bad)}
-@media(max-width:900px){.camBox{width:104px;height:78px}}
+@media(max-width:900px){
+  .camBox{width:min(104px,29vw);height:min(78px,22vw)}
+  #hoBanner{max-width:calc(100% - 20px);font-size:12px;padding:4px 8px}
+  #warnbar{max-width:calc(100% - 20px)}
+}
 @media(max-width:900px){main{grid-template-columns:1fr;grid-template-rows:55vh auto}aside{border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>
@@ -133,6 +137,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       <button data-tab="tPart" class="on">选中</button>
       <button data-tab="tNets">连线</button>
       <button data-tab="tLive">仿真</button>
+      <button data-tab="tLab">实验</button>
       <button data-tab="tRun">运行</button>
       <button data-tab="tManual">手动</button>
       <button data-tab="tCfg">安装</button>
@@ -143,8 +148,34 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       <input id="netSearch" type="search" placeholder="搜索引脚或信号，如 PB6、舵机、GND" style="width:100%;margin:6px 0" aria-label="搜索连线">
       <table id="netTable"></table>
     </div>
+    <div id="tLab" class="tab">
+      <h2>调度时间轴 · 最近 30 秒</h2>
+      <canvas id="labTime" width="360" height="108" style="width:100%;display:block" aria-label="84E 与两块 ESP32 的任务编号与时间"></canvas>
+      <p class="hint" id="labBusy">启动实时仿真后显示任务占用。</p>
+      <div class="btns"><button id="labTwo">运行两人场景</button><button id="labLog" disabled>导出时间轴</button></div>
+      <h2>ESP32 跟踪输入</h2>
+      <div class="btns"><select id="labVision" aria-label="跟踪方式"><option value="geo">几何模型</option><option value="c">C 固件 · 三块特征区</option></select><button id="labStart">按选择重启场景</button></div>
+      <label class="row">纹理对比度<input type="range" id="labContrast" min="0" max="100" step="5" value="100"><output id="contrastVal">100%</output></label>
+      <div id="labFrames" hidden><canvas width="160" height="120" style="width:49%"></canvas> <canvas width="160" height="120" style="width:49%"></canvas></div>
+      <p class="hint" id="labVisionStatus">C 模式：A、B 各处理 160×120 合成灰度帧，匹配位置参与控制。真实相机与板端耗时未模拟。</p>
+      <h2>单机 / 双机与预测瞄准</h2>
+      <div class="btns">
+        <select id="labN" aria-label="每组次数"><option value="3">每组 3 次</option><option value="10">每组 10 次</option><option value="20">每组 20 次</option></select>
+        <select id="labMask" aria-label="遮挡时长"><option value="500">遮挡 0.5 秒</option><option value="1000" selected>遮挡 1 秒</option><option value="2000">遮挡 2 秒</option><option value="3000">遮挡 3 秒</option><option value="5000">遮挡 5 秒</option></select>
+        <button id="labCompare">运行八组</button><button id="labCsv" disabled>导出 CSV</button>
+      </div>
+      <p class="hint">独立典型场景，几何视觉。单机仅 A 可用。预测开关仅控制 H7 预测瞄准。绕行每轮计划两次接力；柜子场景首次锁定 1 秒后额外遮挡两路视觉，解除后 3 秒内统计同编号重锁。</p>
+      <p class="hint" id="labProgress" role="status"></p>
+      <table id="labResults"></table>
+      <h2>安装板干涉与线束余量</h2>
+      <div class="btns"><select id="labHead" aria-label="云台"><option value="A">ESP32-A</option><option value="B">ESP32-B</option><option value="E">84E 旧架</option><option value="R">雷达</option></select>
+      <select id="labWire" style="max-width:100%" aria-label="待检查导线"></select></div>
+      <label class="row">可用线长 cm<input id="labLength" type="number" min="1" max="500" step="any" value="30"><button type="button" id="labScan">试摆</button></label>
+      <p id="labClear" class="hint"></p><p id="labSlack" class="hint"></p>
+      <p class="hint">安装板侧投影按 1° 检查，线长按 15° 采样布线路径。未计插头弯折、缠绕、弹性、外部障碍及载荷，结果不是实物安全限位。</p>
+    </div>
     <div id="tLive" class="tab">
-      <p class="warn">H7 固件是真实代码；超声波、舵机、84E、ESP32 和房间是模型，参数还没有用实物校准。用它查逻辑和试参数，性能数字要以上板实测为准。</p>
+      <p class="warn">H7 运行固件代码；ESP32 默认几何模型，实验页可切换 C 匹配；外设与场景为模型，参数还没有用实物校准。用它查逻辑和试参数，性能数字要以上板实测为准。</p>
       <h2>场景</h2>
       <div id="liveScenes" class="btns"></div>
       <p id="liveHint" class="hint"></p>
@@ -158,6 +189,21 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       <div class="row"><span>房间深</span><input id="lvRoomD" type="range" min="300" max="1000" step="20" value="510"><output id="lvRoomDO"></output></div>
       <p class="hint">地上的扇形是正在跟踪的那块板的射界，走出去就由另一块接手。点工具栏“射界”看全部：蓝色 ESP32-A，黄色 ESP32-B，紫色 84E，绿色雷达（两端不扫，绿色以外发现不了人）。“绕装置一圈”场景在“俯视”视角最清楚。</p>
       <p class="hint">在“房间”或“俯视”视角里拖动人、物品或柜子。实色的人是真实位置，半透明的是固件估计的位置。脚下光圈：蓝色 ESP32-A 在跟，黄色 ESP32-B 在跟，红色跟丢，灰色还没有板跟。改房间大小会重新上电并重学背景；只挪柜子不重学，可以看固件怎么应对。</p>
+      <h2>串口诊断 · 本轮累计</h2>
+      <table><thead><tr><th>节点</th><th>命令到/发</th><th>结果收/发</th><th>末包距今</th></tr></thead><tbody id="linkStats"></tbody></table>
+      <p class="hint">当前任务末次未丢失位置距今：<span id="positionAge"></span></p>
+      <p id="linkState" class="hint"></p>
+      <details>
+        <summary style="cursor:pointer">八段串口线断开与恢复巡检</summary>
+        <p class="hint">独立绕行场景，典型参数、种子 1。每次在该板首条任务前 100 ms 断开一段，恢复后观察 15 秒。当前场景与接线不变。</p>
+        <div class="btns">
+          <select id="linkDuration" aria-label="巡检断线时长"><option value="500">断开 0.5 秒</option><option value="1000">断开 1 秒</option><option value="3000" selected>断开 3 秒</option><option value="5000">断开 5 秒</option></select>
+          <button id="linkRun">开始巡检</button><button id="linkSave" disabled>导出 CSV</button>
+        </div>
+        <p id="linkNote" class="hint" role="status"></p>
+        <table id="linkReport"></table>
+        <p class="hint">首包包含丢失报告。位置指该板首次回传未丢失的位置，不核对人物身份。横线表示不适用，未见表示观察期内无记录。点击线名定位引脚。</p>
+      </details>
       <h2>效果</h2>
       <table id="liveMetrics"></table>
       <h2>批量统计</h2>
@@ -235,6 +281,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 <script src="sim_3d/nets.js"></script>
 <script src="sim_3d/model.js"></script>
 <script src="sim_3d/world.js"></script>
+<script src="sim_3d/lab_wasm.js"></script>
+<script src="sim_3d/lab.js"></script>
 <script src="sim_3d/scenery.js"></script>
 <script src="sim_3d/firmware_wasm.js"></script>
 <script src="demo_sim_data.js" onerror="window.DEMO_SIM_LOG=null"></script>
@@ -359,6 +407,12 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   }
   /* 接力提示 */
   var bannerUntil = 0;
+  function positionNotices() {
+    var top = $('views').offsetTop + $('views').offsetHeight + 5;
+    $('warnbar').style.top = top + 'px';
+    $('hoBanner').style.top = (top + ($('view').clientWidth < 650 ? $('warnbar').offsetHeight + 4 : 0)) + 'px';
+  }
+  new ResizeObserver(positionNotices).observe($('views'));
   function showBanner(text, cls) { var b = $('hoBanner'); b.textContent = text; b.className = cls || ''; b.style.display = 'block'; bannerUntil = performance.now() + 4500; }
   function boardName(i) { return i ? 'ESP32-B' : 'ESP32-A'; }
 
@@ -1234,6 +1288,9 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     return (worldModule ? Promise.resolve(worldModule) : WebAssembly.compile(firmwareBytes())).then(function (mod) {
       worldModule = mod;
       if (!world) world = new W3D.World({ module: mod, layout: CFG, params: loadLiveParams(), onLine: handleLine, powerPath: powerPath });
+      world.lab = lab;
+      world.vision = $('labVision').value === 'c' ? [visionCamera(), visionCamera()] : null;
+      world.contrast = +$('labContrast').value / 100;
       resetState();
       if (envRoom && env.theme !== currentEnv()) buildRoom(envRoom);
       Object.keys(actorMeshes).forEach(function (k) { scene.remove(actorMeshes[k]); if (actorMeshes[k].trail) scene.remove(actorMeshes[k].trail); delete actorMeshes[k]; });
@@ -1243,7 +1300,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       liveLoading = false; S.seen = true;
       setMode('vsim'); setCmds(true); playing = true; $('bPlay').textContent = '暂停';
       setSource('实时仿真：固件是真实代码，传感器是模型', 'sim');
-      renderLivePanel(); renderRun();
+      renderLivePanel(); renderRun(); renderLiveMetrics();
       if (!opts || !opts.keepView) { setView('room'); showTab('tLive'); }
     }, function (err) {
       liveLoading = false; alert('固件启动失败：' + err.message);
@@ -1266,11 +1323,41 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     if (!world) return;
     world.setCut(n, cut);
     addLog((cut ? '拔掉 ' : '插回 ') + n.title, cut ? 'bad' : '');
-    applyFilter(); renderLiveFaults();
+    applyFilter(); renderLiveFaults(); renderLiveMetrics();
     if (sel && sel.nets.indexOf(n) >= 0) renderSel();
   }
   function fmtMs(v) { return v === null || v === undefined ? '-' : (v / 1000).toFixed(2) + ' s'; }
+  function renderLinks() {
+    var t = $('linkStats'), tips = [];
+    world.links.forEach(function (l, i) {
+      var row = t.rows[i] || t.insertRow(), name = ['84E', 'A', 'B'][i];
+      var b = i ? world.boards[i - 1] : world.e84;
+      var active = b && b.id, age = l.lastRx === null ? null : world.t - l.lastRx;
+      var gap = Math.max(200, 3 * (i ? 1000 / world.params.fps : world.params.inferMs));
+      var rx = i ? 'espRx' + (i - 1) : 'e84Rx', tx = i ? 'espTx' + (i - 1) : 'e84Tx';
+      if (world.flags[tx] || world.flags[rx]) {
+        tips.push(name + '：' + (world.flags[tx] && world.flags[rx] ? '双向中断，查供电与参考地' :
+          world.flags[tx] ? '命令中断，查 H7 TX → 板端 RX' : '回传中断，查板端 TX → H7 RX'));
+      } else if (active && l.since !== null && (l.lastRx === null || l.lastRx < l.since)) {
+        if (world.t - l.since > gap) tips.push(name + '：任务已送达，等待首包超时');
+      } else if (active && age !== null && age > gap) tips.push(name + '：任务中回传间隔过长');
+      var cells = [name + (active ? ' #' + b.id : ' 空闲'), l.accepted + '/' + l.commands, l.received + '/' + l.produced,
+        age === null ? '未收到' : fmtMs(age)];
+      cells.forEach(function (v, j) { (row.cells[j] || row.insertCell()).textContent = v; });
+    });
+    if (world.flags.boardsOff) tips = ['开发板支路断开，仿真时钟冻结'];
+    var state = $('linkState');
+    state.className = tips.length ? 'warn' : 'hint';
+    state.textContent = tips.join('；') || '命令仅统计识别和跟踪申请。末包含丢失报告，空闲不判超时。';
+    $('positionAge').textContent = world.boards.map(function (b, i) {
+      var l = world.links[i + 1];
+      var age = !b.id ? '空闲' : l.lastGood === null || l.goodId !== b.id ? '未收到' : fmtMs(world.t - l.lastGood);
+      return (i ? 'B ' : 'A ') + age;
+    }).join('，');
+  }
   function renderLiveMetrics() {
+    renderLinks();
+    drawLab();
     var m = world.metrics, t = $('liveMetrics'); t.textContent = '';
     var peak = W3D.budget(world.params, m.peakA), start = W3D.budget(world.params, 7 * world.params.servoSurgeA);
     var budget = $('pdBudget');
@@ -1278,7 +1365,6 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     budget.textContent = world.flags.boardsOff ? '开发板支路断开，控制冻结。' :
       '按效率 85%、余量 30% 估算。场景峰值需 ' + peak.reserveW.toFixed(1) + ' W；七轴同时启动需 ' + start.reserveW.toFixed(1) +
       ' W。' + (peak.over || start.over ? '超出输入预算或支路能力。' : '未模拟 PD 掉档、温升和保护动作。');
-    var pitch = world.pans().tilt[2];
     var walkers = world.actors.filter(function (o) { return o.pathTotal > 0; }), walked = 0, walkTotal = 0;
     // 路线最后的站定点不算没走完，否则人站着等时进度一直不动，看上去像卡住了
     walkers.forEach(function (o) { var left = o.path.filter(function (q) { return Math.hypot(q.x - o.x, q.y - o.y) > 1; }).length; walked += o.pathTotal - left; walkTotal += o.pathTotal; });
@@ -1288,7 +1374,10 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
      ['锁定（候选→ESP32 锁定）', fmtMs(m.lockMs)],
      ['位置误差（平均 / 当前）', m.errN ? (m.errSum / m.errN).toFixed(0) + ' / ' + m.errLast.toFixed(0) + ' cm' : '-'],
      ['人在屋内被跟踪的时间', m.presentMs ? (m.trackedMs / m.presentMs * 100).toFixed(0) + '%' : '-'],
-     ['84E 试装干涉', pitch <= -6 ? '旧架低头进入风险区' : '未验证净空'],
+     ['安装板侧视交叠', [M.gimA, M.gimB, M.gimE].map(function (g,i) {
+       var hit = lab.interference(g.profile, world.pans().tilt[i]);
+       return hit ? ['A','B','84E'][i] + ' / ' + hit : '';
+     }).filter(Boolean).join('，') || '未见（仅局部）'],
      ['候选 / 其中误报', m.cand + ' / ' + m.falseCand],
      ['跟丢 / 复锁 / 接力', m.lost + ' / ' + m.relock + ' / ' + m.handover],
      ['84E 超时', String(m.to84e)],
@@ -1405,6 +1494,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     b.disabled = true; t.textContent = ''; $('lvBatchX').textContent = '';
     return W3D.runTrials({
       module: worldModule, layout: CFG, params: JSON.parse(JSON.stringify(world.params)), scene: liveScene, n: +$('lvBatchN').value,
+      visionFactory: world.vision ? visionCamera : null, contrast: world.contrast,
       powerPath: powerPath, room: world.room, furniture: world.furniture.map(function (f) { return { x0: f.x0, x1: f.x1, y0: f.y0, y1: f.y1 }; }),
       cuts: Object.keys(world.cuts).map(function (id) { return world.cuts[id]; }), faults: world.manualFaults,
       onProgress: function (i, n) { prog.textContent = i + ' / ' + n; }
@@ -1445,11 +1535,38 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     } catch (e) { note.textContent = '对照失败：' + e.message; }
     finally { this.disabled = false; }
   };
-  $('orbitSave').onclick = function () {
+  function saveCsv(csv, name) {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\uFEFF', orbitCsv], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'orbit-20x4.csv'; a.click();
+    a.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = name; a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  $('orbitSave').onclick = function () { saveCsv(orbitCsv, 'orbit-20x4.csv'); };
+  $('linkRun').onclick = async function () {
+    var note = $('linkNote'), table = $('linkReport'), duration = +$('linkDuration').value;
+    if (!worldModule) return;
+    this.disabled = $('linkSave').disabled = $('linkDuration').disabled = true;
+    table.textContent = '';
+    note.textContent = '正在重放基线和八次单线故障…';
+    function elapsed(ms) { return ms === null ? '未见' : ms + ' ms'; }
+    try {
+      var result = await W3D.inspectLinks(worldModule, window.SIM_NETS, duration);
+      var head = table.insertRow();
+      ['断线段', '首包', '位置'].forEach(function (v) { head.insertCell().textContent = v; });
+      result.rows.forEach(function (r) {
+        var row = table.insertRow(), btn = document.createElement('button');
+        btn.textContent = r.net.from + ' → ' + r.net.to;
+        btn.title = r.net.title;
+        btn.onclick = function () { if (!showWires) $('tWire').click(); selectNet(r.net, true); showTab('tPart'); };
+        row.insertCell().appendChild(btn);
+        row.insertCell().textContent = elapsed(r.packet);
+        row.insertCell().textContent = r.index ? elapsed(r.position) : '—';
+      });
+      note.textContent = '断开 ' + duration + ' ms，以下时间从插回起算。未见首包也可能是任务已改派。';
+      $('linkSave').onclick = function () { saveCsv(result.csv, 'uart-' + duration + 'ms.csv'); };
+      $('linkSave').disabled = false;
+    } catch (e) { note.textContent = '巡检失败：' + e.message; }
+    finally { this.disabled = $('linkDuration').disabled = false; }
   };
   syncRoomLabels();
   $('lvPerson').onclick = function () { if (mode !== 'vsim') return; world.addActor('person', -340, 280, [{ x: -100, y: 220 }], +$('lvWalk').value); };
@@ -1465,9 +1582,141 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   buildRoom({ x0: -320, x1: 320, y0: -150, y1: 360 });
 
   /* ---------- 界面事件 ---------- */
+  // 实验台只使用虚拟场景。对照组的固件实例和参数均独立。
+  var lab = window.SimLab, visionModule, aimOff;
+  function visionCamera() {
+    if (!visionModule) visionModule = lab.decode(window.SIM_LAB.vision);
+    return lab.camera(visionModule);
+  }
+  async function labScene(name) {
+    if (port || liveLoading) { $('labVisionStatus').textContent = '请先断开实物串口或等待当前场景加载完成。'; return; }
+    await startLive(name);
+    showTab('tLab');
+    drawLab();
+  }
+  $('labStart').onclick = function () { labScene(liveScene); };
+  $('labTwo').onclick = function () { labScene('twoPeople'); };
+  $('labContrast').oninput = function () {
+    $('contrastVal').textContent = this.value + '%';
+    if (world) world.contrast = +this.value / 100;
+  };
+  function intervals() {
+    return world.schedule.map(function (r, i, all) {
+      return { start: Math.max(world.t - 30000, r.at), end: all[i + 1] ? all[i + 1].at : world.t, ids: r.ids };
+    });
+  }
+  $('labLog').onclick = function () {
+    var lines = ['开始ms,结束ms,84E编号,A编号,B编号'];
+    intervals().forEach(function (r) { lines.push([r.start, r.end].concat(r.ids).join(',')); });
+    saveCsv(lines.join('\r\n'), 'schedule.csv');
+  };
+  function drawLab() {
+    if (!$('tLab').classList.contains('on')) return;
+    var live = mode === 'vsim' && world && world.fw;
+    var ctx = $('labTime').getContext('2d');
+    ctx.clearRect(0, 0, 360, 108);
+    $('labLog').disabled = !live;
+    $('labFrames').hidden = !(live && world.vision);
+    if (!live) { $('labBusy').textContent = '启动实时仿真后显示任务占用。'; return; }
+    ctx.font = '12px sans-serif';
+    ['84E','A','B'].forEach(function (label, j) {
+      ctx.fillStyle = '#263343'; ctx.fillRect(39, j*28+2, 318, 23);
+      ctx.fillStyle = '#dce5ee'; ctx.fillText(label, 3, 18+j*28);
+    });
+    intervals().forEach(function (r) {
+      r.ids.forEach(function (id, j) {
+        if (!id) return;
+        var x = 357 - (world.t-r.start)*318/30000, width = (r.end-r.start)*318/30000;
+        ctx.fillStyle = id < 0 ? '#fc817b' : ['#64c4fa','#6ed7af','#e7be63'][id%3];
+        ctx.fillRect(x, j*28+2, Math.max(1,width), 23);
+        if (width > 30) { ctx.fillStyle = '#101820'; ctx.fillText('#'+Math.abs(id), x+3, j*28+18); }
+      });
+    });
+    ctx.fillStyle = '#aab9c8';
+    ['−30 秒','−20 秒','−10 秒','现在'].forEach(function (s,i) {ctx.fillText(s,39+i*97,101);});
+    var run = world.metrics.bgAt === null ? 0 : world.t - world.metrics.bgAt;
+    $('labBusy').textContent = '84E 本轮任务占用 ' + (run > 0 ? (100*world.busy84/run).toFixed(1)+'%' : '等待背景') +
+      '（非 CPU 利用率）。同色同编号，红色为丢失。当前：' + (world.vision ? 'C 固件匹配' : '几何模型');
+    if (world.vision) world.vision.forEach(function (cam,i) {
+      var c = $('labFrames').children[i].getContext('2d'), b = world.boards[i];
+      var image = c.createImageData(160,120), pixels = cam.frame();
+      if (b.id) for (var j=0; j<pixels.length; j++) {
+        image.data[4*j] = image.data[4*j+1] = image.data[4*j+2] = pixels[j]; image.data[4*j+3] = 255;
+      }
+      c.putImageData(image,0,0);
+      c.fillStyle = b.lost ? '#ff8378' : '#74eac4';
+      c.fillText((i ? 'B' : 'A') + (b.id ? b.lost ? ' 丢失' : ' #'+b.id : ' 空闲'),5,14);
+      if (b.id && !b.lost && b.lastPx !== null) { c.strokeStyle = '#74eac4'; c.strokeRect(b.lastPx-23,b.lastPy-20,46,40); }
+    });
+  }
+  $('labCompare').onclick = async function () {
+    var table = $('labResults'), note = $('labProgress'), count = +$('labN').value, mask = +$('labMask').value;
+    this.disabled = $('labCsv').disabled = $('labN').disabled = $('labMask').disabled = true;
+    table.textContent = '';
+    function row(values) {
+      var r = table.insertRow();
+      values.forEach(function (s) { r.insertCell().textContent = s; });
+    }
+    try {
+      if (!aimOff) aimOff = lab.decode(window.SIM_LAB.noAim);
+      var res = await lab.compare(W3D, worldModule || new WebAssembly.Module(firmwareBytes()), aimOff, count, mask,
+        function (i,n) { note.textContent = '仿真 ' + i + ' / ' + n; });
+      row(['相机 / 预测','锁定轮次','覆盖','接力或复锁']);
+      res.rows.forEach(function (r) {
+        row([(r.scene === 'orbit' ? '绕行 ' : '遮挡 ') + (r.single ? 'A' : 'AB') + (r.predict ? ' 开' : ' 关'),
+          r.locked+'/'+count, r.coverage === null ? '无' : (100*r.coverage).toFixed(1)+'%',
+          r.single && r.scene === 'orbit' ? '不适用' : r.attempts ? r.success+'/'+r.attempts : '未触发']);
+      });
+      note.textContent = '每组 '+count+' 轮，遮挡 '+mask+' ms。未锁定轮次不进入复锁分母。';
+      $('labCsv').onclick = function () { saveCsv(res.csv, 'tracking-'+mask+'ms.csv'); };
+      $('labCsv').disabled = false;
+    } catch(e) { note.textContent = '实验失败：'+e.message; }
+    finally { this.disabled = $('labN').disabled = $('labMask').disabled = false; }
+  };
+
+  function loadWires() {
+    var head = $('labHead').value, select = $('labWire');
+    select.textContent = '';
+    window.SIM_NETS.forEach(function (n,i) {
+      if ([n.a,n.b].some(function (id) { return id.split('.')[0] === head || id.split('.')[0] === 'S'+head+'T'; })) {
+        select.add(new Option(n.title,i));
+      }
+    });
+    scanMount();
+  }
+  function scanMount() {
+    var key = $('labHead').value, g = M['gim'+key], n = window.SIM_NETS[+$('labWire').value];
+    var len = +$('labLength').value, out = $('labSlack'), pan = g.pan.rotation.z, tilt = g.tilt && g.tilt.rotation.x;
+    $('labClear').textContent = g.profile ? lab.pitchScan(g.profile).map(function (r,i) {
+      return (i ? '抬头' : '低头') + (r ? Math.abs(r.angle)+'° 首次交叠：'+r.hit : '60° 内未见板体交叠');
+    }).join('；') : '雷达仅水平摆动。';
+    if (len < 1 || len > 500) { out.textContent = '可用线长范围 1–500 cm'; return; }
+    var max = 0, at, off = CFG[key.toLowerCase()].off, edge = g.tilt ? 135 : 105;
+    try {
+      for (var p = -edge; p <= edge; p += 15) {
+        g.pan.rotation.z = -(off+p)*RAD;
+        for (var t = g.tilt ? -60 : 0; t <= (g.tilt ? 60 : 0); t += 15) {
+          if (g.tilt) g.tilt.rotation.x = t*RAD;
+          var d = routeCurve(n,worldPin(n.a),worldPin(n.b)).getLengths(72)[72];
+          if (d > max) { max = d; at = p+'° / '+t+'°'; }
+        }
+      }
+    } finally {
+      g.pan.rotation.z = pan;
+      if (g.tilt) g.tilt.rotation.x = tilt;
+      g.pan.updateWorldMatrix(true,true);
+    }
+    out.className = max >= len ? 'warn' : 'hint';
+    out.textContent = '最长采样路径 '+max.toFixed(1)+' cm，水平 / 俯仰 '+at+'。'+
+      (max > len ? '估计短缺 ' : '估计余量 ')+Math.abs(len-max).toFixed(1)+' cm。含可能干涉的姿态。';
+  }
+  $('labWire').onchange = $('labScan').onclick = scanMount;
+  $('labHead').onchange = loadWires;
+  $('labLength').oninput = scanMount;
   function showTab(id) {
     document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === id); });
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('on', t.id === id); });
+    if (id === 'tLab') { if (!$('labWire').options.length) loadWires(); else scanMount(); drawLab(); }
   }
   document.querySelectorAll('#tabs button').forEach(function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
   document.querySelectorAll('.cmd').forEach(function (b) { b.onclick = function () { send(b.dataset.cmd); }; });
@@ -1611,6 +1860,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   if (/fov/.test(H)) $('tFov').click();
   applyState(0); scene.updateMatrixWorld(true); buildAllWires(); applyFilter();
   if ((m = /view=(\w+)/.exec(H))) setView(m[1], true);
+  if (/lab/.test(H) && !/live=/.test(H)) showTab('tLab');
   if ((m = /pin=([\w.]+)/.exec(H))) selectPin(m[1]);
   if ((m = /net=(\w+)/.exec(H))) { var q = m[1], hit = window.SIM_NETS.filter(function (n) { return n.a.indexOf(q) >= 0 || n.b.indexOf(q) >= 0; })[0]; if (hit) selectNet(hit, false); }
   requestAnimationFrame(frame);

@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process');
 const TOOLS = path.join(__dirname, '..');
 const CODE = path.join(TOOLS, '..');
 const fw = require(path.join(TOOLS, 'sim_3d', 'firmware_wasm.js'));
-const { compareOrbit, budget, World, presetParams, netEffect, ESP, SCENES, PARAMS, runTrials, RADAR_EDGE_DEG, ENV_CLEAR, ENV_DOORS } = require(path.join(TOOLS, 'sim_3d', 'world.js'));
+const { inspectLinks, compareOrbit, budget, World, presetParams, netEffect, ESP, SCENES, PARAMS, runTrials, RADAR_EDGE_DEG, ENV_CLEAR, ENV_DOORS } = require(path.join(TOOLS, 'sim_3d', 'world.js'));
 global.window = {};
 require(path.join(TOOLS, 'sim_3d', 'nets.js'));
 const NETS = global.window.SIM_NETS;
@@ -454,6 +454,18 @@ async function power() {
   const typical = presetParams('typical');
   check(budget(typical, 5.6).reserveW.toFixed(1) === '54.3', '七轴同时启动输入预算');
   check(budget({...typical, boardA: 3}, 8).over, '两路同时满载超出输入预算');
+  section('串口分段巡检');
+  const probe = await inspectLinks(mod, NETS, 3000);
+  check(probe.rows.length === 8 && probe.csv.split('\r\n').length === 9, '八段任务线路逐行导出');
+  for (const { net, sample } of probe.rows) {
+    const cmd = netEffect(net).flags[0].includes('Tx');
+    check(sample.commands > 0 && sample.received === 0, net.title + ' 任务发出但未收到结果');
+    check(cmd ? sample.accepted === 0 && sample.produced === 0 :
+      sample.accepted > 0 && sample.produced > 0, net.title + ' 区分命令未达和结果未回');
+  }
+  check(probe.rows.some(r => r.index && r.packet !== null && r.position === null), '首包恢复不能替代有效位置');
+  check(probe.rows.some(r => r.index && r.position !== null && r.position >= r.packet), '恢复后重新收到位置');
+  check(quiet.links.every(l => !l.commands && !l.received), '独立巡检不改变现有仿真');
   const comparison = await compareOrbit(mod, 2);
   check(comparison.csv.split('\r\n').length === 9, '四组逐次导出');
   check(comparison.rows.every(x => x.planned === 4) && comparison.rows[3].started === 0 && comparison.rows[3].completed === 0, '未触发的接力仍计入计划');
@@ -555,6 +567,36 @@ async function speedSweep() {
   check(rows[0]['150 cm/s'] === '跟住', '当前 PID 增益要跟得上 1.5 m/s');
 }
 
+async function labTests() {
+  section('实验台：干涉、时间轴、固件匹配和配对实验');
+  const lab = require('../sim_3d/lab.js');
+  const data = require('../sim_3d/lab_wasm.js');
+  execFileSync('python', ['-B', path.join(__dirname, 'build_lab.py'), '--check']);
+  const plate = { forward: 16, up: -12.5, depth: 2.5, height: 48, blocks: [['转盘',0,-17.8,26,2.5]] };
+  check(lab.pitchScan(plate)[0].angle === -6 && !lab.interference(plate,-5), '旧架首次相交');
+  const module = lab.decode(data.vision);
+  const cam = lab.camera(module);
+  const start = cam.process(100, 80, 60, true, true, 1, 1);
+  const next = cam.process(140, 83, 60, true, false, 1, 1);
+  check(start && next && next.x > start.x, '真实 C 算法跟随平移');
+  check(!cam.process(180, 0, 0, false, false, 1, 1), '遮挡时失去匹配');
+  check(cam.process(220, 86, 60, true, false, 1, 1), '解除遮挡重新匹配');
+  const w = new World({module: mod, lab});
+  await w.loadScene('orbit');
+  w.vision = [lab.camera(module), lab.camera(module)];
+  w.contrast = 1;
+  w.advance(66000);
+  check(w.metrics.lock > 0 && w.links[1].received && w.links[2].received, 'C 跟踪回传至 H7');
+  check(w.busy84 > 0 && w.busy84 < w.t && w.schedule.some(r => r.ids[1]), '记录任务占用');
+  check(w.schedule.length < 2 || w.schedule[1].at > w.t - 30000, '时间轴过期记录已裁剪');
+  await w.loadScene('empty');
+  check(w.busy84 === 0 && !w.schedule.length && w.maskEnd === null, '重启清空状态');
+  const result = await lab.compare(require('../sim_3d/world.js'), mod, lab.decode(data.noAim), 1, 1000);
+  check(result.csv.split('\r\n').length === 9 && result.rows.length === 8, '对照组完整');
+  check(result.rows[0].success === 0 && result.rows[3].success === 2, 'B 不可用与两板可用');
+  check(result.rows.slice(4).every(r => r.attempts === 1 && r.success <= 1), '按遮挡事件计复锁');
+}
+
 async function main() {
   mod = await WebAssembly.compile(Buffer.from(fw.base64, 'base64'));
   check(Object.keys(SCENES).length >= 6, '场景数量');
@@ -571,6 +613,7 @@ async function main() {
   await noDuplicate();
   await servoBus();
   await power();
+  await labTests();
   await speedSweep();
   console.log(failed ? `失败 ${failed} 项，通过 ${passed} 项` : `全部通过：${passed} 项`);
   process.exit(failed ? 1 : 0);
