@@ -69,6 +69,10 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 .param .row{grid-template-columns:118px 1fr 62px;margin:0}
 .param .hint{margin:0 0 0 2px;font-size:11px}
 #liveFaults label{display:block;font-size:13px;cursor:pointer}
+#ubFaults label{display:inline-block;min-width:46%;padding:3px 0;cursor:pointer}
+#tLive summary{cursor:pointer;padding:5px 0;color:var(--a)}
+#ubRails td:not(:first-child){text-align:right}
+#ubRails td:first-child{color:var(--muted)}
 #hoBanner{position:absolute;left:10px;top:46px;display:none;max-width:calc(100% - 340px);background:rgba(14,62,110,.95);color:#fff;border:1px solid var(--a);border-radius:6px;padding:6px 14px;font-size:14px;z-index:4;pointer-events:none;text-align:center}
 #hoBanner.good{background:rgba(20,84,44,.95);border-color:var(--r)}
 #hoBanner.bad{background:rgba(110,30,26,.95);border-color:var(--bad)}
@@ -81,11 +85,19 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 .camMark.lost{border-color:#f85149}
 .pass{color:var(--r)}.fail{color:var(--bad)}
 @media(max-width:900px){
+  #views{flex-wrap:nowrap;overflow:auto;width:calc(100% - 20px)}
+  #views button{white-space:nowrap}
+  #seek,.row input{min-width:0}
+  #timeline{gap:3px;padding:4px}
+  #tlabel{min-width:72px;font-size:12px}
+  #labels .lb{font-size:10px;padding:0 2px}
+  header{padding:4px 8px;gap:4px}
+  header button,header label.btn{padding:3px 6px;font-size:12px}
   .camBox{width:min(104px,29vw);height:min(78px,22vw)}
   #hoBanner{max-width:calc(100% - 20px);font-size:12px;padding:4px 8px}
   #warnbar{max-width:calc(100% - 20px)}
 }
-@media(max-width:900px){main{grid-template-columns:1fr;grid-template-rows:55vh auto}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:48% minmax(0,1fr)}#view{min-height:0}aside{min-width:0;border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>
 <body>
@@ -176,6 +188,19 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     </div>
     <div id="tLive" class="tab">
       <p class="warn">H7 运行固件代码；ESP32 默认几何模型，实验页可切换 C 匹配；外设与场景为模型，参数还没有用实物校准。用它查逻辑和试参数，性能数字要以上板实测为准。</p>
+      <h2>双 UBEC · 实时供电</h2>
+      <div class="btns"><button data-view="power">查看配电</button><button id="ubReset">复位保护</button></div>
+      <p id="ubSource" class="hint"></p>
+      <table id="ubRails" style="table-layout:fixed;font-variant-numeric:tabular-nums"></table>
+      <details><summary>逐轴电压、电流与故障注入</summary>
+        <table id="ubAxes"></table>
+        <div id="ubFaults"></div>
+        <p class="hint">仅模拟故障，不做实物短接或堵转。排除故障后再复位，未解除的故障将再次锁断。</p>
+      </details>
+      <details><summary>稳压、保护与热模型参数</summary>
+        <p id="livePowerHint" class="hint"></p><div id="ubParams"></div>
+      </details>
+      <p class="hint">1 ms 平均模型，保护阈值和温升未经标定，不能作为上电依据。</p>
       <h2>场景</h2>
       <div id="liveScenes" class="btns"></div>
       <p id="liveHint" class="hint"></p>
@@ -210,25 +235,22 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       <p class="hint">用当前场景、参数和拔线状态，换随机种子跑多次，对照开题报告指标。是模型算出来的，只能比较改动前后，不能当实测结果。</p>
       <div class="btns"><select id="lvBatchN" aria-label="运行次数"><option value="10">10 次</option><option value="30" selected>30 次</option><option value="100">100 次</option></select><button id="lvBatch">开始统计</button><span id="lvBatchP" class="hint"></span></div>
       <table id="lvBatchT"></table>
+      <button id="ubCsv" disabled>导出双路供电 CSV</button>
       <p id="lvBatchX" class="hint"></p>
       <h2>绕行对照 · 双板回传中断</h2>
       <p class="hint">固定典型参数，单人绕行 50 秒，每组种子 1–20。首次锁定 3 秒后每 5 秒中断一次回传。每轮计划接力两次，未触发也计入分母。覆盖率按相机状态统计，不代表 H7 数据有效。</p>
       <div class="btns"><button id="orbitRun">运行 80 次仿真</button><button id="orbitSave" disabled>导出 CSV</button></div>
       <table id="orbitResults"></table>
       <p id="orbitNote" class="hint" role="status"></p>
-      <h2>单口 PD 供电预算（旧方案）</h2>
-      <p class="hint">三维接线图不适用于双 UBEC 装配。插电联调分组见 WIRING.md 第 7 节，尚未实测。</p>
-      <p id="pdBudget" class="hint"></p>
-      <h2>历史采购试算 · 独立于实时控制</h2>
+      <details><summary>历史单口 PD 试算（不参与实时仿真）</summary>
       <p class="hint">羽博 → 取电、保险、掉档关断 → 科锐四口 3 A / 艺瓦特 S4 + YwRobot 八用七。均待核实。</p>
       <label>容量 <select id="buyW"><option value="100">100 W / 10 A 候选</option><option value="60">60 W / 8 A 基准</option></select></label>
       <label>PD 档 <select id="buyV"><option>20</option><option>15</option><option>12</option><option>9</option><option>5</option><option>0</option></select> V</label>
       <label>公共回路 <select id="buyR"><option>20</option><option>50</option><option>150</option></select> mΩ</label>
       <p id="buyResult" class="hint"></p>
       <p class="hint">假设稳压 5.00 V、单轴往返 50 mΩ；4.8 V 为筛选线。满载仅验功率，不含额外线损和温升。</p>
+      </details>
       <p class="hint">云台试装：ESP32 背板、USB 端两柱与下托为示意，孔距待量。84E 沿用旧架检视干涉，加高支架待定。估算角度不是安全限位。</p>
-      <div class="btns" id="livePower"></div>
-      <p id="livePowerHint" class="hint"></p>
       <h2>舵机：实际角 / 固件以为的角</h2>
       <table id="liveServos"></table>
       <h2>接线故障</h2>
@@ -286,6 +308,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 </div>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/OrbitControls.js"></script>
+<script src="sim_3d/ubec.js"></script>
 <script src="sim_3d/nets.js"></script>
 <script src="sim_3d/model.js"></script>
 <script src="sim_3d/world.js"></script>
@@ -593,7 +616,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   }
   function resolveEnd(id) { return (id === 'BB.G' || id === 'BB.V') ? M.bb.hole(id.slice(3)) : id; }
   var missing = [];
-  var powerPath = 'drv';
+  var powerPath = 'dual';
   window.SIM_NETS.forEach(function (n) {
     n.a = resolveEnd(n.from); n.b = resolveEnd(n.to); n.aBB = n.a; n.bBB = n.b;
     [n.a, n.b].concat(n.drvTo ? [n.drvTo] : [], n.drvFrom ? [n.drvFrom] : []).forEach(function (id) {
@@ -667,7 +690,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   function addEnd(group, id, end) {
     var k = plugKind(id);
     if (k) { addPlug(group, id, k); return; }
-    if (/^(PD|DIST|USB4)\./.test(id)) return;
+    if (/^(PSU|BUS|UA|UB|USB4)\./.test(id)) return;
     if (!/^S[RAEB]/.test(id)) addDup(group, id, end);
   }
   function buildWire(n) {
@@ -719,7 +742,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     });
   }
   function pinName(id) {
-    var P = { H7: 'H7', A: 'ESP32-A', B: 'ESP32-B', E: '84E', R: '雷达', LS: '电平转换', BB: '面包板', TTL: 'USB-TTL', PCA: '舵机驱动板', HUB: 'USB 电源', PD: 'PD 与保护', USB4: '开发板支路', DIST: '舵机配电' };
+    var P = { H7: 'H7', A: 'ESP32-A', B: 'ESP32-B', E: '84E', R: '雷达', LS: '电平转换', BB: '面包板', TTL: 'USB-TTL', PCA: '舵机驱动板', HUB: 'USB 电源', PSU: '19 V 适配器', BUS: '总路及分路保护', USB4: '独立四口 USB', UA: 'UBEC-A', UB: 'UBEC-B' };
     var p = reg.pins[id], k = id.split('.')[0];
     return (P[k] ? P[k] + ' ' : '') + (p ? p.label : id);
   }
@@ -815,8 +838,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     if (v === 'h7') r = { t: new T.Vector3(-2, -21.5, 3.5), p: new T.Vector3(-2, -29, 16) };
     if (v === 'bb') r = { t: new T.Vector3(2, -7, 1.2), p: new T.Vector3(4, -19, 15) };
     if (v === 'power') {
-      var h = Math.max(48, 83 / camera.aspect);
-      r = { t: new T.Vector3(10, -21, 0), p: new T.Vector3(10, -21 - h * 0.55, h) };
+      var h = Math.max(62, 101 / camera.aspect);
+      r = { t: new T.Vector3(0, -25, 0), p: new T.Vector3(0, -25 - h * 0.55, h) };
     }
     if (v === 'a') r = frontOf(M.gimA.pan, 20, 5);
     if (v === 'b') r = frontOf(M.gimB.pan, 20, 5);
@@ -911,7 +934,12 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     { el: mkLabel('装置'), obj: M.gimE.pan, off: [0, 0, 22], farOnly: true },
     { el: mkLabel('ESP32-A'), obj: M.gimA.pan, off: [0, 0, 11] }, { el: mkLabel('ESP32-B'), obj: M.gimB.pan, off: [0, 0, 11] },
     { el: mkLabel('84E + OV7675'), obj: M.gimE.pan, off: [0, 0, 11] }, { el: mkLabel('HC-SR04 雷达'), obj: M.gimR.pan, off: [0, 0, 5] },
-    { el: mkLabel('STM32H743（LXB743ZI-P1）'), obj: M.parts.H7, off: [0, 3.8, 1.2] }, { el: mkLabel('面包板'), obj: M.parts.BB, off: [3, 3, 0.5] }, { el: mkLabel('PCA9685 舵机驱动板'), obj: M.parts.PCA, off: [0, 2, 1.2] }, { el: mkLabel('电脑（看日志）'), obj: M.parts.HUB, off: [0, 0, 2], onlyVisible: true }, { el: mkLabel('PD 60 W · 待验证'), obj: M.parts.PD, off: [0, 0, 2] }, { el: mkLabel('5 V · 四口 USB'), obj: M.parts.USB4, off: [0, 0, 2] }, { el: mkLabel('5 V · 七路配电'), obj: M.parts.DIST, off: [0, 0, 2] },
+    { el: mkLabel('STM32H743（LXB743ZI-P1）'), obj: M.parts.H7, off: [0, 3.8, 1.2] }, { el: mkLabel('面包板'), obj: M.parts.BB, off: [3, 3, 0.5] }, { el: mkLabel('PCA9685 舵机驱动板'), obj: M.parts.PCA, off: [0, 2, 1.2] }, { el: mkLabel('电脑（看日志）'), obj: M.parts.HUB, off: [0, 0, 2], onlyVisible: true },
+    { el: mkLabel('19 V 适配器'), obj: M.parts.PSU, off: [0, 0, 2] },
+    { el: mkLabel('F0 / FA / FB'), obj: M.parts.BUS, off: [0, 0, 2] },
+    { el: mkLabel('独立四口 USB'), obj: M.parts.USB4, off: [0, 0, 2] },
+    { el: mkLabel('UBEC-A'), obj: M.parts.UA, rail: 0, off: [0, 0, 2] },
+    { el: mkLabel('UBEC-B'), obj: M.parts.UB, rail: 1, off: [0, 0, 2] },
     { el: mkLabel('USB-TTL'), obj: M.parts.TTL, off: [0, 1.6, 1], onlyVisible: true }
   ];
   var endA = mkLabel('', 'end'), endB = mkLabel('', 'end'); endA.style.display = endB.style.display = 'none';
@@ -925,6 +953,18 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     var far = camera.position.distanceTo(controls.target) > 320;
     nameLabels.forEach(function (l) {
       if (!showLabels || far !== !!l.farOnly || (l.onlyVisible && !l.obj.visible)) { l.el.style.display = 'none'; return; }
+      if (l.rail !== undefined) {
+        var g = mode === 'vsim' && world && world.power.rails[l.rail];
+        var text = 'UBEC-' + (l.rail ? 'B' : 'A'), alarm = false;
+        if (g) {
+          var fault = g.ids.find(function (i) { var k = window.SimUBEC.channels[i]; return world.power.axes[k] || world.flags['wire' + k] || world.flags['jam' + k]; });
+          alarm = g.status !== '稳压' || fault !== undefined;
+          var detail = g.status !== '稳压' ? g.status : fault !== undefined ? 'CH' + fault + ' 异常' : g.end.toFixed(2) + ' V';
+          text = (W < 600 ? g.name : text) + ' · ' + detail;
+        }
+        if (l.el.textContent !== text) l.el.textContent = text;
+        l.el.style.color = alarm ? '#ffb28d' : '#adf7df';
+      }
       l.obj.getWorldPosition(v3); var p = v3.clone().add(new T.Vector3(l.off[0], l.off[1], l.off[2]));
       place(l.el, p, W, H);
     });
@@ -1354,7 +1394,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
         age === null ? '未收到' : fmtMs(age)];
       cells.forEach(function (v, j) { (row.cells[j] || row.insertCell()).textContent = v; });
     });
-    if (world.flags.boardsOff) tips = ['开发板支路断开，仿真时钟冻结'];
+    if (world.flags.boardsOff) tips = ['主控 USB 断开，固件冻结'];
     var state = $('linkState');
     state.className = tips.length ? 'warn' : 'hint';
     state.textContent = tips.join('；') || '命令仅统计识别和跟踪申请。末包含丢失报告，空闲不判超时。';
@@ -1368,13 +1408,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     renderLinks();
     drawLab();
     var m = world.metrics, t = $('liveMetrics'); t.textContent = '';
-    var peak = W3D.budget(world.params, m.peakA), start = W3D.budget(world.params, 7 * world.params.servoSurgeA);
-    renderPurchase();
-    var budget = $('pdBudget');
-    budget.className = world.flags.boardsOff || peak.over || start.over ? 'warn' : 'hint';
-    budget.textContent = world.flags.boardsOff ? '开发板支路断开，控制冻结。' :
-      '按效率 85%、余量 30% 估算。场景峰值需 ' + peak.reserveW.toFixed(1) + ' W；七轴同时启动需 ' + start.reserveW.toFixed(1) +
-      ' W。' + (peak.over || start.over ? '超出输入预算或支路能力。' : '未模拟 PD 掉档、温升和保护动作。');
+    renderRails();
     var walkers = world.actors.filter(function (o) { return o.pathTotal > 0; }), walked = 0, walkTotal = 0;
     // 路线最后的站定点不算没走完，否则人站着等时进度一直不动，看上去像卡住了
     walkers.forEach(function (o) { var left = o.path.filter(function (q) { return Math.hypot(q.x - o.x, q.y - o.y) > 1; }).length; walked += o.pathTotal - left; walkTotal += o.pathTotal; });
@@ -1405,7 +1439,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       if (ri < 3) { var c2 = row.insertCell(); c2.textContent = '仰角 ' + ps.tilt[ri].toFixed(0) + '°'; }
     });
   }
-  var COMMON_FAULTS = ['H7→84E 命令（3.3 V 侧）', '84E→H7 结果（3.3 V 侧）', 'H7→ESP32-A 命令', 'ESP32-A→H7 结果', 'H7→ESP32-B 命令', 'ESP32-B→H7 结果', '雷达回波（分压后）', '雷达水平舵机 信号', '驱动板 SDA', 'ESP32-A 水平舵机 信号', '舵机支路输入正极', '开发板支路输入正极'];
+  var COMMON_FAULTS = ['H7→84E 命令（3.3 V 侧）', '84E→H7 结果（3.3 V 侧）', 'H7→ESP32-A 命令', 'ESP32-A→H7 结果', 'H7→ESP32-B 命令', 'ESP32-B→H7 结果', '雷达回波（分压后）', '雷达水平舵机 信号', '驱动板 SDA', 'ESP32-A 水平舵机 信号', '19 V 总路正极', 'A 组输入正极', 'B 组输入正极', '舵机信号参考地', 'H7 USB 供电'];
   function renderLiveFaults() {
     var box = $('liveFaults'); box.textContent = '';
     COMMON_FAULTS.forEach(function (title) {
@@ -1427,8 +1461,10 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     });
   }
   function renderLiveParams() {
-    var box = $('liveParams'); box.textContent = '';
+    $('liveParams').textContent = $('ubParams').textContent = '';
     Object.keys(W3D.PARAMS).forEach(function (k) {
+      if (k === 'powerLimitA') return;
+      var box = $(window.SimUBEC.params[k] ? 'ubParams' : 'liveParams');
       var d = W3D.PARAMS[k], wrap = document.createElement('div'); wrap.className = 'param';
       var row = document.createElement('div'); row.className = 'row';
       var name = document.createElement('span'); name.textContent = d.label; row.appendChild(name);
@@ -1452,16 +1488,48 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       ' 10+3 A 压力测试需 ' + full.reserveW.toFixed(2) + ' W，' + (full.over ? '超出规格。' : '仅理论满足，须核降额。');
   }
   ['buyW', 'buyR', 'buyV'].forEach(function (id) { $(id).onchange = renderPurchase; });
+  function renderRails() {
+    var pw = world.power, t = $('ubRails');
+    function row(table, i, fields) {
+      var tr = table.rows[i] || table.insertRow();
+      fields.forEach(function (v, j) { (tr.cells[j] || tr.insertCell()).textContent = v; });
+      return tr;
+    }
+    var src = $('ubSource');
+    src.className = pw.trip || pw.inputV < 6 || world.flags.boardsOff ? 'warn' : 'hint';
+    src.textContent = (pw.trip || '母线') + ' ' + pw.inputV.toFixed(2) + ' V · ' + pw.inputA.toFixed(2) +
+      ' A，峰值 ' + pw.peakInput.toFixed(2) + ' A。USB 独立负载 ' + world.params.boardA.toFixed(1) +
+      ' A' + (world.flags.boardsOff ? '，主控已断开' : '') + '。';
+    row(t, 0, ['回路', 'A · 跟踪', 'B · 雷达/识别']);
+    var status = row(t, 1, ['状态'].concat(pw.rails.map(function (g) { return g.status || '启动'; })));
+    pw.rails.forEach(function (g, i) { status.cells[i + 1].className = g.status === '稳压' ? 'pass' : 'warn'; });
+    [['输出 V','v',3],['末端 V','end',3],['最低 V','min',3],['输入 A','input',3],['负载 A','a',3],['峰值 A','peak',3],['估温 ℃','temp',1],['低压 ms','lowMs',0],['限流 ms','limitMs',0]].forEach(function (f,i) {
+      row(t, i+2, [f[0]].concat(pw.rails.map(function (g) { return g[f[1]].toFixed(f[2]); })));
+    });
+    var axes = $('ubAxes');
+    row(axes, 0, ['通道','末端 V','负载 A','状态']);
+    window.SimUBEC.channels.forEach(function (k,i) {
+      var state = pw.axes[k] || (world.servoCut(k) ? '断线' : !pw.volts[k] ? '无电' : world.flags['jam'+k] ? '堵转' : '运行');
+      row(axes,i+1,['CH'+i+' '+k,(pw.volts[k] || 0).toFixed(3),(pw.each[k] || 0).toFixed(3),state]).cells[3].className = state === '运行' ? '' : 'warn';
+    });
+    if (Object.keys(pw.axes).length) { src.className = 'warn'; src.textContent += ' 单轴锁断：' + Object.keys(pw.axes).join('、'); }
+  }
+  $('ubReset').onclick = function () { if (world) world.resetProtection(); };
   function renderLivePower() {
     renderPurchase();
-    var box = $('livePower'); box.textContent = '';
-    // 面包板供电只在 power_report.js 里做对比，界面只显示方案
-    ['drv'].forEach(function (k) {
-      var b = document.createElement('button'); b.textContent = W3D.POWER_PATHS[k].label; b.classList.toggle('on', k === powerPath);
-      b.onclick = function () { applyPowerPath(k); renderLivePower(); }; box.appendChild(b);
+    $('livePowerHint').textContent = W3D.POWER_PATHS.dual.why + '。低压按组内在线末端低于 4.8 V 统计。';
+    var box = $('ubFaults'); box.textContent = '';
+    function fault(id, name) {
+      var label = document.createElement('label'), input = document.createElement('input');
+      input.type = 'checkbox'; input.id = id; input.checked = !!world.flags[id];
+      input.onchange = function () { world.setFault(id, input.checked); };
+      label.appendChild(input); label.appendChild(document.createTextNode(name)); box.appendChild(label);
+    }
+    fault('ovA','A 组过压'); fault('ovB','B 组过压');
+    window.SimUBEC.channels.forEach(function (k,i) {
+      box.appendChild(document.createElement('br'));
+      fault('short'+k,'CH'+i+' 短路'); fault('jam'+k,'CH'+i+' 堵转');
     });
-    var pp = W3D.POWER_PATHS[powerPath];
-    $('livePowerHint').textContent = pp.why + '。需实测负载阶跃与温升。';
   }
   function renderLivePanel() {
     var sc = $('liveScenes'); sc.textContent = '';
@@ -1515,15 +1583,15 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       return Promise.resolve();
     }
     var b = $('lvBatch'), prog = $('lvBatchP'), t = $('lvBatchT');
-    b.disabled = true; t.textContent = ''; $('lvBatchX').textContent = '';
+    b.disabled = true; $('ubCsv').disabled = true; t.textContent = ''; $('lvBatchX').textContent = '';
     return W3D.runTrials({
       module: worldModule, layout: CFG, params: JSON.parse(JSON.stringify(world.params)), scene: liveScene, n: +$('lvBatchN').value,
       visionFactory: world.vision ? visionCamera : null, contrast: world.contrast,
       powerPath: powerPath, room: world.room, furniture: world.furniture.map(function (f) { return { x0: f.x0, x1: f.x1, y0: f.y0, y1: f.y1 }; }),
-      cuts: Object.keys(world.cuts).map(function (id) { return world.cuts[id]; }), faults: world.manualFaults,
+      cuts: Object.keys(world.cuts).map(function (id) { return world.cuts[id]; }), faults: Object.assign({}, world.manualFaults),
       onProgress: function (i, n) { prog.textContent = i + ' / ' + n; }
     }).then(function (r) {
-      lastBatch = r; b.disabled = false; prog.textContent = '';
+      lastBatch = r; b.disabled = false; $('ubCsv').disabled = false; prog.textContent = '';
       var hd = t.insertRow(); ['指标', '要求', '模型结果', ''].forEach(function (s) { var th = document.createElement('th'); th.textContent = s; hd.appendChild(th); });
       r.indicators.forEach(function (x) {
         var row = t.insertRow(); row.insertCell().textContent = x.name; row.insertCell().textContent = x.target; row.insertCell().textContent = x.value;
@@ -1536,6 +1604,15 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     }, function (err) { b.disabled = false; prog.textContent = '失败：' + err.message; });
   }
   var lastBatch = null;
+  $('ubCsv').onclick = function () {
+    var lines = ['场景,种子,母线峰值A,同时总峰值A,总路保护,单轴锁断,A峰值A,A最低V,A最高温度℃,A低压ms,A限流ms,A保护,B峰值A,B最低V,B最高温度℃,B低压ms,B限流ms,B保护'];
+    lastBatch.trials.forEach(function (m) {
+      var row = [m.scene,m.seed,m.peakInput.toFixed(3),m.peakA.toFixed(3),m.busTrip,m.axisTrips];
+      m.rails.forEach(function (g) { row.push(g.peak.toFixed(3),g.min.toFixed(3),g.maxTemp.toFixed(2),g.lowMs,g.limitMs,g.trip); });
+      lines.push(row.join(','));
+    });
+    saveCsv(lines.join('\r\n'), 'dual-ubec.csv');
+  };
   $('lvBatch').onclick = runBatch;
   var orbitCsv;
   $('orbitRun').onclick = async function () {

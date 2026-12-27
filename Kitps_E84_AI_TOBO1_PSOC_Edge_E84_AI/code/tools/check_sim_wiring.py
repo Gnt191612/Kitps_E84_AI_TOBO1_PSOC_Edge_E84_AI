@@ -34,10 +34,15 @@ EXPECT = {
 }
 
 pairs = re.findall(r"add\('\w+', '[^']*', '([\w.+-]+)', '([\w.+-]+)'", nets)
-expected_pd = [('PD.' + src + sign, dst + '.IN' + sign)
-               for src, dst in [('B', 'USB4'), ('S', 'DIST')] for sign in '+-']
-if sorted(p for p in pairs if any(pin.startswith(('PD.', 'USB4.IN', 'DIST.IN')) for pin in p)) != sorted(expected_pd):
-    raise SystemExit('PD 双路输入缺线、重复、跨接或极性错误')
+inputs = [(src + sign, dst + '.IN' + sign)
+          for src, dst in [('PSU.OUT', 'BUS'), ('BUS.A', 'UA'), ('BUS.B', 'UB')] for sign in '+-']
+inputs.append(('UB.REF', 'BB.G'))
+power = [pair for pair in pairs if any(pin.startswith(('PSU.', 'BUS.', 'UA.', 'UB.', 'PD.', 'DIST.', 'USB4.IN')) for pin in pair)]
+if sorted(power) != sorted(inputs):
+    raise SystemExit('双 UBEC 总路、分组输入或参考地缺线、重复、跨接或极性错误')
+for board in ('A', 'B', 'E', 'H7'):
+    if pairs.count((board + '.USB', 'USB4.' + board)) != 1:
+        raise SystemExit('独立 USB 供电错误：' + board)
 servo = re.findall(r"\['(S\w+)', '[^']*', '(H7\.\w+)', '", nets)
 links = {frozenset(p) for p in pairs} | {frozenset((s + ".S", h)) for s, h in servo}
 
@@ -49,7 +54,7 @@ for pin, (other, key) in EXPECT.items():
         errors.append("WIRING.md 里找不到 “%s”" % key)
 if any(pin in ("PCA.VP", "PCA.VN", "PCA.VH") for pair in pairs for pin in pair):
     errors.append("PCA9685 电源端子和 V+ 必须留空")
-for key in ("DIST.REF", "USB4.IN+", "DIST.IN+", "PCA.GND", "PCA.VCC"):
+for key in ("UB.REF", "UA.IN+", "UB.IN+", "PCA.GND", "PCA.VCC"):
     if key not in nets:
         errors.append("nets.js 没有舵机驱动板的连接 %s" % key)
 # 舵机通道号要和 servo_out.h 一致
@@ -57,16 +62,14 @@ order = re.findall(r"\['(S\w+)', '[^']*', (\d)\]", nets)
 want = [("SR", "0"), ("SAP", "1"), ("SAT", "2"), ("SBP", "3"), ("SBT", "4"), ("SEP", "5"), ("SET", "6")]
 if order != want:
     errors.append("nets.js 的舵机通道顺序和 servo_out.h 不一致：%s" % order)
-# 三维图仍使用旧 PD 网络；双 UBEC 分组只在电流报告中生效。
-report = open(os.path.join(here, "sim_wasm", "power_report.js"), encoding="utf-8").read()
-group_def = re.search(r"const groups\s*=\s*(\[.*?\]);", report, re.S)
-groups = ast.literal_eval(group_def[1]) if group_def else []
-channels = dict(want)
-if sorted(key for group in groups for key in group) != sorted(channels) or len(groups) != 2:
-    errors.append("电流报告应将七轴各分配一次到两个 UBEC 组")
+model = open(os.path.join(here, "sim_3d", "ubec.js"), encoding="utf-8").read()
+channels = ast.literal_eval(re.search(r"const channels\s*=\s*(\[.*?\]);", model, re.S)[1])
+groups = ast.literal_eval(re.search(r"const groups\s*=\s*(\[.*?\]);", model, re.S)[1])
+if channels != [name for name, _ in want] or groups != [[1, 2, 3, 4], [0, 5, 6]]:
+    errors.append("双 UBEC 通道分组错误")
 else:
     for name, group in zip("AB", groups):
-        pins = "CH" + "/".join(sorted(channels[key] for key in group))
+        pins = "CH" + "/".join(map(str, group))
         rows = [line for line in wiring.splitlines() if line.startswith(("| " + name + " | UBEC-", "| UBEC-" + name + " |"))]
         if len(rows) != 2 or any("UBEC-" + name not in row or re.findall(r"CH[0-9/]+", row) != [pins] for row in rows):
             errors.append("装配表、速查表和电流报告分组不一致：UBEC-%s 应为 %s" % (name, pins))
@@ -78,4 +81,4 @@ for key, why in (("P9_3", "J5 接收"), ("P9_2", "J5 发送"), ("VDD_1V8", "J5 �
 if errors:
     print("\n".join(errors))
     sys.exit(1)
-print("检查通过：%d 项 H7 连接、4 条旧 PD 输入线、7 轴通道及双 UBEC 报告分组" % len(EXPECT))
+print("检查通过：%d 项 H7 连接、四板 USB、双 UBEC 总路和分路、参考地及七轴通道" % len(EXPECT))

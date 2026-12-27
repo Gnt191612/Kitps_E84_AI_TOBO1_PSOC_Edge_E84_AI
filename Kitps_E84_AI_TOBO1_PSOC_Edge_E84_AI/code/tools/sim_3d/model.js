@@ -483,7 +483,8 @@ window.Sim3DModel = (function () {
     box(g, 14, 7, 1.6, std(0x23272d, 0.55), 0, 0, 0.8);
     var top = new T.Group(); top.position.z = 1.61; g.add(top);
     pcb(top, 13.4, 6.4, '#2b3038', function (s) {
-      s.text(-1, 1.0, prefix === 'PD' ? 'PD 单口 + 输入保护' : '5 V 独立降压', 0.42, '#e8e8e4', 'center', 0, true);
+      var head = { PSU: 'GST90A19-P1M', BUS: '19 V 分线保护', USB4: '四板独立 USB', UA: 'UBEC-A · 5 V', UB: 'UBEC-B · 5 V' };
+      s.text(0, 1.0, head[prefix], 0.42, '#e8e8e4', 'center', 0, true);
       s.text(-1, -0.15, title, 0.26, '#9aa3ad', 'center', 0, false);
       if (model) s.text(-1, -1.1, model, 0.22, '#9aa3ad', 'center', 0, false);
     }, renderer);
@@ -492,17 +493,20 @@ window.Sim3DModel = (function () {
       reg.pin(g, prefix + '.' + id, x, y, [0, 0, 1], 0.12, label, { z: 2.01, noBase: true, noPin: true, note: note });
     }
     ['+', '-'].forEach(function (sign, i) {
-      if (prefix === 'PD') {
-        terminal('B' + sign, -5.8, 1 - i, '保护后 → 开发板降压输入 ' + sign);
-        terminal('S' + sign, 5.8, 1 - i, '保护后 → 舵机降压输入 ' + sign);
-      } else terminal('IN' + sign, -5.8, 1 - i, '降压前输入 ' + sign);
-    });
-    if (prefix === 'DIST') {
-      for (var i = 0; i < 7; i++) {
-        terminal('V' + i, 5.9, 2.4 - 0.8 * i, '舵机 ' + i + ' 正极 5 V');
-        terminal('G' + i, 5.1, 2.4 - 0.8 * i, '舵机 ' + i + ' 负极');
+      if (prefix === 'USB4') return;
+      if (prefix === 'PSU') terminal('OUT' + sign, 5.8, 1 - i, '适配器输出 ' + sign);
+      else terminal('IN' + sign, -5.8, 1 - i, '19 V 输入 ' + sign);
+      if (prefix === 'BUS') {
+        terminal('A' + sign, 5.8, 2 - i, 'A 组输入 ' + sign);
+        terminal('B' + sign, 5.8, -1 - i, 'B 组输入 ' + sign);
       }
-      terminal('REF', 4, 0, '信号参考地');
+    });
+    if (prefix === 'UA' || prefix === 'UB') {
+      window.SimUBEC.groups[prefix === 'UA' ? 0 : 1].forEach(function (ch, j) {
+        terminal('V' + ch, 5.9, 2 - 1.2 * j, 'CH' + ch + ' 受保护正极 5 V');
+        terminal('G' + ch, 5.1, 2 - 1.2 * j, 'CH' + ch + ' 本组负极');
+      });
+      if (prefix === 'UB') terminal('REF', 5.1, -2, '信号参考地');
     }
     ports.forEach(function (q) {
       // USB-A 母口：金属外壳嵌在侧面，里面一条塑料舌片
@@ -624,13 +628,16 @@ window.Sim3DModel = (function () {
     // 按照片放在雷达旁边，USB 插头朝外
     var pca = pcaBoard(scene, reg, renderer); pca.position.set(11, -11, 0.3); R.parts.PCA = pca;
     var hub = usbSource(scene, reg, renderer, 'HUB', '电脑（看日志）', ['TTL'], '只给 USB-TTL 用，看日志和发命令'); hub.position.set(-7, -19.5, 0); R.parts.HUB = hub;
-    R.parts.PD = supply(scene, reg, renderer, 'PD', '羽博 LD100W 待核', [], '20 V · 3/5 A 对照', '单口 PD → 取电 → 保险、关断和开关 → 分线；5 A 待核');
-    R.parts.PD.position.set(13, -27, -0.5);
-    R.parts.USB4 = supply(scene, reg, renderer, 'USB4', '开发板 · 四口保护', [['A', 2.4], ['B', 0.8], ['H7', -0.8], ['E', -2.4]], '3 A', '开发板独立稳压，四口分配保护');
-    R.parts.USB4.position.set(-6, -29, -0.5);
-    R.parts.DIST = supply(scene, reg, renderer, 'DIST', 'S4 + YwRobot 待核', [], '8 / 10 A 对照', '八路使用七路，独立稳压，分支保险，不经 PCA9685 或面包板');
-    R.parts.DIST.position.set(27, -15, -0.5);
-    R.parts.DIST.rotation.z = Math.PI;
+    R.parts.PSU = supply(scene, reg, renderer, 'PSU', '舵机独立电源', [], '19 V / 4.74 A', '仅给两个 UBEC 供电');
+    R.parts.PSU.position.set(-24, -29, -0.5);
+    R.parts.BUS = supply(scene, reg, renderer, 'BUS', 'F0 · FA / FB', [], '19 V', '总路与分路保护合并示意，未定型');
+    R.parts.BUS.position.set(-8, -29, -0.5);
+    R.parts.USB4 = supply(scene, reg, renderer, 'USB4', '30562 · 待核', [['A', 2.4], ['B', 0.8], ['H7', -0.8], ['E', -2.4]], '5 V', '四板独立电源，分口保护未实测');
+    R.parts.USB4.position.set(-24, -19, -0.5);
+    R.parts.UA = supply(scene, reg, renderer, 'UA', 'CH1 / 2 / 3 / 4', [], '双跟踪云台', 'A 组稳压、输出保护和四轴配电合并示意');
+    R.parts.UA.position.set(9, -29, -0.5);
+    R.parts.UB = supply(scene, reg, renderer, 'UB', 'CH0 / 5 / 6', [], '雷达及识别云台', 'B 组稳压、输出保护和三轴配电合并示意');
+    R.parts.UB.position.set(25, -23, -0.5);
 
     // ESP32-A / B：9g 尼龙云台，板子摄像头那头朝下；排针朝后，尼龙柱要留出杜邦线头的长度
     var espOpt = { metal: false, plate: [3.5, 6.4], board: [2.86, 6.1], standoff: 2.0, mountZ: 1.9, lens: [0, -2.2, 0.91] };

@@ -9,6 +9,7 @@
  */
 (function (root) {
   'use strict';
+  var ubec = typeof module !== 'undefined' && module.exports ? require('./ubec.js') : root.SimUBEC;
   var RAD = Math.PI / 180;
 
   // 和 ESP32_ov2640 一致：tracking/closed_loop.c、tracking/tracker.c、Core/system.c
@@ -37,7 +38,7 @@
     humanRecall: { v: 0.925, min: 0.3, max: 1, step: 0.005, unit: '', label: '84E 识别出人的概率', why: '模型 v2 按场景留出，漏检 7.5%，未实拍' },
     falsePositive: { v: 0.076, min: 0, max: 0.5, step: 0.004, unit: '', label: '84E 误报率', why: '模型 v2 按场景留出 7.6%，未实拍' },
     powerLimitA: { v: 8, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '舵机支路限流', why: '外置配电设计目标，非整机实测' },
-    boardA: { v: 1.5, min: 0, max: 4, step: 0.1, unit: 'A', label: '四板合计负载', why: '开发板支路按 5 V / 3 A 设计，含外设，待实测' },
+    boardA: { v: 1.5, min: 0, max: 7, step: 0.1, unit: 'A', label: '四板合计负载', why: '独立 USB 供电，不计入 19 V 母线。满载与分口保护待核' },
     servoMoveA: { v: 0.25, min: 0.05, max: 0.8, step: 0.01, unit: 'A', label: '舵机转动电流', why: '9g 舵机轻载经验值；SER0046、FS90MG 未实测' },
     servoSurgeA: { v: 0.8, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: '七轴统一假设值，非实测。堵转电流不等于启动波形。' },
     servoHoldA: { v: 0.03, min: 0, max: 0.3, step: 0.01, unit: 'A', label: '舵机保持电流', why: '静止保持位置时，云台有偏心负载会更大，未实测' },
@@ -50,7 +51,9 @@
     harsh: { label: '恶劣', v: { beamHalf: 14, rangeNoise: 4, echoDrop: 0.12, personEcho: 0.75, wallIncidence: 40, falseEcho: 0.02, servoSpeed: 200, trackNoisePx: 4, trackMiss: 0.05, inferMs: 150, humanRecall: 0.7, falsePositive: 0.2, uartDelay: 10, uartDrop: 0.05, fps: 12, mountErr: 4, maxTrackCm: 300, powerLimitA: 1.2 } }
   };
   // 舵机电源经过的路径。电阻是经验估计（面包板触点和杜邦线），未实测
+  Object.assign(PARAMS, ubec.params);
   var POWER_PATHS = {
+    dual: { label: '双 UBEC 分组供电', why: '四板 USB 独立。19 V 经总保护和分组保护分别降压至 5 V，正极隔离，B 组接信号参考地。阈值与动态响应均为模型假设' },
     drv: { label: '外置七路配电（候选）', ohm: 0.15, ratedA: 8, why: '单口 PD 20 V / 3 A，经保护后分别降压至 5 V。四口 USB 支路 3 A，舵机支路 8 A，正极分开、信号共地。PCA9685 只输出 PWM，V+ 留空。沿用 0.15 Ω 假设，未实测' },
     bb: { label: '面包板（对比，不采用）', ohm: 0.5, ratedA: 1.0, why: '舵机电流走面包板电源轨和杜邦线，只用来对比' }
   };
@@ -103,17 +106,18 @@
       var m = /^(SR|SAP|SAT|SBP|SBT|SEP|SET)\./.exec(n.from);
       var key = m ? m[1] : '';
       var tilt = /T$/.test(key) && key !== 'SR';
-      return { flags: key ? ['servo' + key] : [], text: tilt ? '俯仰舵机停在当前角度，人走近时可能超出画面上下范围' : '这只舵机停在当前角度，固件仍以为它转到位了' };
+      return { flags: key ? [(n.group === 'servoPwr' ? 'wire' : 'servo') + key] : [], text: tilt ? '俯仰舵机停在当前角度，人走近时可能超出画面上下范围' : '这只舵机停在当前角度，固件仍以为它转到位了' };
     }
     if (n.group === 'usb') {
       if (/^A\./.test(f)) return { flags: ['espTx0', 'espRx0'], text: 'ESP32-A 断电，两个方向都不通' + '。它做主板时目标会改派给另一块空闲板' };
       if (/^B\./.test(f)) return { flags: ['espTx1', 'espRx1'], text: 'ESP32-B 断电，两个方向都不通' + '。它做主板时目标会改派给另一块空闲板' };
       if (/^E\./.test(f)) return { flags: ['e84Tx', 'e84Rx'], text: '84E 断电，H7 会报 84E 超时，目标一直无法确认' };
-      if (/^H7\./.test(f)) return { flags: [], text: 'H7 断电，整机停止。仿真里 H7 固件不会因此停下，这个后果没有建模' };
+      if (/^H7\./.test(f)) return { flags: ['boardsOff'], text: '主控 USB 断开，冻结固件，舵机稳压器仍独立运行；恢复未模拟重启' };
       return { flags: [], text: '只影响调试串口，日志看不到了，系统行为不变' };
     }
     if (n.group === 'i2c') return { flags: ['servoBus'], text: '驱动板收不到命令，7 只舵机停在最后的角度，固件以为它们转到位了。H7 每秒报一次 I2C 错误，接回后自动恢复' };
-    if (n.group === 'power' && /^PD\.B/.test(f)) return { flags: ['boardsOff'], text: '四板断电，冻结控制流程；恢复时继续，未模拟重启' };
+    if (n.group === 'power' && /^PSU\./.test(f)) return { flags: ['busOff'], text: '两路舵机输入均断开，四板 USB 仍供电' };
+    if (n.group === 'power' && /^BUS\.[AB]/.test(f)) return { flags: ['off' + f[4]], text: '仅 ' + f[4] + ' 组失去输入，另一路与四板 USB 仍供电' };
     if (n.group === 'power') return { flags: ['servoPower'], text: '所有舵机失去电源或参考地，全部停在当前角度' };
     return { flags: [], text: '只影响调试串口，日志看不到了，系统行为不变' };
   }
@@ -174,7 +178,7 @@
     this.furniture = [];
     this.actors = [];
     this.cuts = {};                         // 被拔掉的线（net id → true）
-    this.powerPath = opts.powerPath || 'drv';
+    this.powerPath = opts.powerPath || 'dual';
     this.flags = {};
     this.nextActor = 1;
     this.script = [];
@@ -191,7 +195,7 @@
     this.maskStart = this.maskEnd = this.recoveredAt = null;
     this.log = [];
     this.servos = {};
-    this.power = { a: 0, v: POWER.SRC_V, f: 1, each: {} };
+    this.power = Object.assign({ a: 0, v: POWER.SRC_V, f: 1 }, ubec.create(this.params));
     this.uart = [];
     // 0 为识别板，1、2 为 A、B。只统计识别/跟踪任务，不把释放命令算作一次申请。
     this.links = [0, 1, 2].map(function () {
@@ -286,7 +290,8 @@
     }
     s.cmd = cmd;
   };
-  World.prototype.servoCut = function (key) { return this.flags.servoPower || this.flags['servo' + key]; };
+  World.prototype.servoCut = function (key) { return this.flags.boardsOff || this.flags.servoPower || this.flags['wire' + key] || this.flags['servo' + key]; };
+  World.prototype.resetProtection = function () { ubec.reset(this.power); };
   // 云台实际朝向（房间坐标，正前方为 0，顺时针为正）
   World.prototype.heading = function (key, off) {
     var s = this.servos[key];
@@ -547,6 +552,7 @@
   };
   // 舵机和供电：转动的舵机吸电流，电流大了电压下降，电压低了舵机变慢甚至不动
   World.prototype.stepPower = function () {
+    if (this.powerPath === 'dual') return ubec.step(this, POWER);
     var self = this, P = this.params, pw = this.power, path = POWER_PATHS[this.powerPath] || POWER_PATHS.drv, total = 0;
     var speed = P.servoSpeed * 0.001 * pw.f;
     Object.keys(this.servos).forEach(function (k) {
@@ -584,7 +590,7 @@
   };
   World.prototype.inRoom = function (o) { var r = this.room; return o.x > r.x0 && o.x < r.x1 && o.y > r.y0 && o.y < r.y1; };
   World.prototype.step = function () {
-    if (this.flags.boardsOff) return;
+    if (this.flags.boardsOff) { this.stepPower(); return; }
     this.t++;
     this.stepActors();
     var self = this;
@@ -741,6 +747,10 @@
         var guard = 0;
         while (w.metrics.bgAt === null && guard++ < 120000) w.step();
         w.advance(dur);
+        if (w.powerPath === 'dual') {
+          Object.assign(w.metrics, { scene: opts.scene, seed: w.seed, rails: w.power.rails,
+            busTrip: w.power.trip, axisTrips: Object.keys(w.power.axes).join('/') });
+        }
         trials.push(w.metrics);
         if (opts.onProgress) opts.onProgress(i + 1, n);
         // 每次跑完让出一下，界面不会卡住
@@ -753,7 +763,7 @@
   // 固定布局、典型参数和每轮两次计划交接，不沿用界面中的自定义故障。
   async function compareOrbit(module, n, progress) {
     var cases = [0, 500, 1000, 2000], rows = [];
-    var csv = ['种子,周期中断ms,首次锁定ms,在场ms,跟踪ms,最长结果空窗ms,计划交接,触发次数,完成次数,舵机峰值A,含余量输入W'];
+    var csv = ['种子,周期中断ms,首次锁定ms,在场ms,跟踪ms,最长结果空窗ms,计划交接,触发次数,完成次数,舵机峰值A,19V母线含余量输入W'];
     for (var i = 0; i < cases.length; i++) {
       var params = presetParams('typical');
       var r = await runTrials({ module: module, scene: 'orbit', params: params, n: n, outageMs: cases[i],
@@ -763,7 +773,7 @@
         if (m.lockMs !== null && m.lockMs >= 0) locks.push(m.lockMs);
         completed += Math.min(2, m.handover);
         csv.push([j + 1, cases[i], m.lockMs, m.presentMs, m.trackedMs, m.maxGap, 2, m.hoStart,
-          m.handover, m.peakA.toFixed(3), budget(params, m.peakA).reserveW.toFixed(2)].join(','));
+          m.handover, m.peakA.toFixed(3), (params.sourceV * m.peakInput * 1.3).toFixed(2)].join(','));
       });
       locks.sort(function (a, b) { return a - b; });
       var mid = Math.floor(locks.length / 2);

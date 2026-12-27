@@ -8,28 +8,38 @@ const { budget, presetParams, runTrials, SCENES, POWER_PATHS } = require(path.jo
 
 async function checkGroups(module, scenes, n) {
   const { World } = require('../sim_3d/world.js');
-  const groups = [['SAP', 'SAT', 'SBP', 'SBT'], ['SR', 'SEP', 'SET']];
+  const { groups } = require('../sim_3d/ubec.js');
   const rows = [];
   for (const scene of scenes) {
-    const peaks = [0, 0];
+    const peaks = [0, 0], mins = [5, 5], temps = [0, 0];
+    let input = 0, limited = 0, low = 0;
     let peakTotal = 0;
     for (let seed = 1; seed <= n; seed++) {
-      const w = new World({ module, params: presetParams('typical'), seed, keepLog: false, powerPath: 'drv' });
+      const w = new World({ module, params: presetParams('typical'), seed, keepLog: false, powerPath: 'dual' });
       await w.loadScene(scene);
       const duration = SCENES[scene].dur || 60000;
       for (let tick = 0; tick < (w.metrics.bgAt === null ? 120000 : w.metrics.bgAt + duration); tick++) {
         w.step();
-        const currents = groups.map(keys => keys.reduce((a, k) => a + (w.power.each[k] ?? 0), 0));
+        const currents = w.power.rails.map(g => g.a);
         const total = currents[0] + currents[1];
         if (!Number.isFinite(total) || Math.abs(total - w.power.a) > 1e-6) throw Error('七轴分组不守恒');
         peakTotal = Math.max(peakTotal, total);
         currents.forEach((v, i) => { peaks[i] = Math.max(peaks[i], v); });
       }
       if (w.metrics.bgAt === null) throw Error('背景学习超时');
+      input = Math.max(input, w.power.peakInput);
+      w.power.rails.forEach((g,i) => {
+        mins[i] = Math.min(mins[i], g.min);
+        temps[i] = Math.max(temps[i], g.maxTemp);
+        limited += g.limitMs;
+        low += g.lowMs;
+      });
     }
-    rows.push({ 场景: scene, A组峰值: peaks[0].toFixed(3), B组峰值: peaks[1].toFixed(3), 同时总峰值: peakTotal.toFixed(3) });
+    rows.push({ 场景: scene, A组峰值: peaks[0].toFixed(3), B组峰值: peaks[1].toFixed(3), 同时总峰值: peakTotal.toFixed(3),
+      母线峰值A: input.toFixed(3), A最低V: mins[0].toFixed(3), B最低V: mins[1].toFixed(3),
+      A最高温: temps[0].toFixed(1), B最高温: temps[1].toFixed(1), 两组累计限流ms: limited, 两组累计低压ms: low });
   }
-  console.log('双 UBEC：按原路径动作逐毫秒分组统计（A），不模拟两个调压环路');
+  console.log('双 UBEC 动态模型（峰值电流单位 A，温度单位 ℃，非实测）');
   console.table(rows);
   for (const surge of [0.8, 1, 1.3]) {
     const loads = groups.map(g => g.length * surge);
@@ -43,7 +53,7 @@ async function main() {
   const scenes = ['intrude', 'twoPeople', 'orbit'];
   const n = 10;
 
-  console.log('[电源不受限时，舵机到底要多少电流]');
+  console.log('[历史单路供电对照，双 UBEC 结果见末表]');
   const need = [];
   for (const scene of scenes) {
     const p = presetParams('typical');
@@ -64,7 +74,7 @@ async function main() {
   console.log('[不同供电方式下的后果（' + n + ' 次平均）]');
   for (const scene of scenes) {
     const rows = [];
-    for (const pathName of Object.keys(POWER_PATHS)) {
+    for (const pathName of ['drv', 'bb']) {
       for (const limit of [1, 1.5, 2, 3, 5, 8]) {
         const p = presetParams('typical');
         p.powerLimitA = limit;

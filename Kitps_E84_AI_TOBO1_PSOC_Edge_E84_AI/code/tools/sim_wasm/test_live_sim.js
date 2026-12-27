@@ -217,6 +217,8 @@ async function faults() {
   section('每根线的后果都有说明');
   NETS.forEach((n) => { const e = netEffect(n); check(e && e.text, '缺少说明：' + n.title); });
   const flagNames = new Set(['e84Tx', 'e84Rx', 'espTx0', 'espRx0', 'espTx1', 'espRx1', 'radar', 'boardsOff', 'servoPower', 'servoBus', 'servoSR', 'servoSAP', 'servoSAT', 'servoSBP', 'servoSBT', 'servoSEP', 'servoSET']);
+  ['offA', 'offB', 'busOff'].forEach(k => flagNames.add(k));
+  require('../sim_3d/ubec.js').channels.forEach(k => flagNames.add('wire' + k));
   NETS.forEach((n) => netEffect(n).flags.forEach((f) => check(flagNames.has(f), n.title + ' 的标志未定义：' + f)));
 }
 
@@ -444,7 +446,7 @@ async function power() {
   section('舵机供电');
   // 电流由固件的实际动作决定
   const quiet = await make('empty', 'typical', 1, { powerLimitA: 50 });
-  const input = NETS.find(n => n.from === 'PD.B+'), tick = quiet.t;
+  const input = NETS.find(n => n.from === 'H7.USB'), tick = quiet.t;
   quiet.setCut(input, true);
   quiet.advance(50);
   check(quiet.t === tick, '开发板输入断开冻结控制');
@@ -498,14 +500,17 @@ async function power() {
 
   section('连线：PCA9685 信号与外置配电');
   const servoLines = NETS.filter((n) => n.group === 'servoPwr');
-  check(servoLines.length === 14 && servoLines.every((n) => /^DIST\.[VG]\d$/.test(n.to)), '七路红棕线走外置配电');
+  check(servoLines.length === 14 && servoLines.every(n => {
+    const ch = ['SR','SAP','SAT','SBP','SBT','SEP','SET'].indexOf(n.from.split('.')[0]);
+    return n.to === (ch >= 1 && ch <= 4 ? 'UA.' : 'UB.') + (n.from.endsWith('.V') ? 'V' : 'G') + ch;
+  }), '七轴正负线按各自通道分组');
   const sig = NETS.filter((n) => n.group === 'servoSig');
   check(sig.length === 7 && sig.every((n) => /^PCA\.S\d$/.test(n.to)), '7 只舵机的信号都插在驱动板上');
   check(!NETS.some((n) => /^S(R|AP|AT|BP|BT|EP|ET)\./.test(n.from) && /^H7\./.test(n.to)), '没有舵机直接接 H7');
   check(NETS.some((n) => n.from === 'H7.PB8' && n.to === 'PCA.SCL') && NETS.some((n) => n.from === 'H7.PB9' && n.to === 'PCA.SDA'), 'H7 用 PB8/PB9 接驱动板');
   check(!NETS.some(n => /^PCA\.(VP|VN|V\d+|G\d+)$/.test(n.to)), '驱动板电源端子和各通道电源排针留空');
-  check(NETS.filter(n => n.from.startsWith('PD.')).length === 4, 'PD 双支路正负输入');
-  check(NETS.some(n => n.from === 'DIST.REF' && n.to === 'BB.G'), '信号共地');
+  check(NETS.filter(n => /^(PSU|BUS)\./.test(n.from)).length === 6, '总路及两组输入均含正负线');
+  check(NETS.some(n => n.from === 'UB.REF' && n.to === 'BB.G'), 'B 组信号共地');
   check(!NETS.some((n) => /PCA\.(OE|VH)/.test(n.from + ' ' + n.to)), 'OE 和侧排针的 V+ 不接');
 
   const usbNets = NETS.filter((n) => n.group === 'usb');
@@ -516,7 +521,52 @@ async function power() {
   const boardPower = /^(H7\.(5V|3V3)|A\.(5V|3V3)|B\.(5V|3V3)|E\.(VIN|VBUS|5V))/;
   const allowed = ['ESP32-A 角色脚', '电平转换 3.3 V 供电', '雷达供电', '驱动板逻辑供电'];
   NETS.forEach((n) => { if (boardPower.test(n.to)) check(allowed.includes(n.title), n.title + ' 不该给开发板灌电'); if (boardPower.test(n.from) && !allowed.includes(n.title)) check(false, n.title + ' 不该从开发板取电'); });
-  check(quiet.powerPath === 'drv' && PARAMS.powerLimitA.v === 8, '外置舵机支路设计目标 8 A');
+  check(quiet.powerPath === 'dual' && quiet.power.rails.length === 2, '默认双 UBEC');
+  const w = await make('empty','typical');
+  w.advance(100);
+  const pw = w.power, [a,b] = pw.rails;
+  const tickPower = n => { for (let i = 0; i < n; i++) w.stepPower(); };
+  for (const s of Object.values(w.servos)) { s.cmd = s.pos + 90; s.idle = 100; }
+  const before = w.servos.SAP.pos;
+  w.params.tauA = 10;
+  tickPower(1);
+  check(a.v < b.v && b.v < 5, '双路阶跃反馈独立');
+  tickPower(32);
+  check(Math.abs(a.end - 4.896) < .006 && Math.abs(b.end - 4.912) < .005, '4+3 轴各自计算公共与支线压降');
+  check(pw.volts.SAP < pw.volts.SR && w.servos.SAP.pos > before, '按各轴端压驱动位移');
+  check(Math.abs(pw.inputV * pw.inputA - (a.a*a.v + b.a*b.v)/.85) < 1e-6, '两路效率及输入功率守恒');
+  check(Math.abs(pw.inputV - (19 - pw.inputA*.05)) < 1e-5, '公共输入线压降');
+  check(Math.abs(pw.a - Object.values(pw.each).reduce((x,y)=>x+y,0)) < 1e-8, '七轴电流守恒');
+  for (const net of NETS.filter(n => /^(PSU|BUS)\./.test(n.from))) {
+    w.setCut(net,true); w.step();
+    check((a.v === 0) === !net.from.startsWith('BUS.B') && (b.v === 0) === !net.from.startsWith('BUS.A') && !w.flags.boardsOff, net.title + ' 仅切断对应范围');
+    w.setCut(net,false); tickPower(80);
+  }
+  const drive = () => { for (const s of Object.values(w.servos)) { s.cmd=s.pos+40; s.idle=100; } };
+  drive(); w.params.limitA=.5; tickPower(1);
+  const stuck=w.servos.SAP.pos, other=w.servos.SR.pos;
+  tickPower(5);
+  check(a.limited && a.a <= .501 && b.end > 4.8 && w.servos.SAP.pos===stuck && w.servos.SR.pos>other, 'A 组限流仅阻停跟踪云台');
+  w.params.limitA=5; tickPower(80);
+  w.setFault('shortSAP',true); tickPower(1);
+  w.setFault('shortSAP',false); tickPower(1);
+  check(pw.volts.SAP===0 && pw.volts.SAT>4 && pw.axes.SAP, '单轴故障排除后仍锁断');
+  w.resetProtection(); tickPower(1);
+  check(pw.volts.SAP>4,'单轴复位');
+  w.setFault('ovB',true); tickPower(1); w.resetProtection(); tickPower(1);
+  check(b.trip && b.v===0 && a.v>4, '带故障复位重新锁断');
+  w.setFault('ovB',false); w.resetProtection(); tickPower(80);
+  w.params.fuseA=.1; drive(); tickPower(2);
+  check(a.trip && !b.trip && b.v>4, 'FA 过流锁断，B 继续');
+  w.params.fuseA=2; w.resetProtection(); tickPower(80);
+  drive(); w.params.sourceA=.1; tickPower(2);
+  check(pw.trip && pw.inputA===0 && !a.v && !b.v, 'F0 过流锁断两个组');
+  w.params.sourceA=4.74; w.resetProtection(); tickPower(80);
+  a.temp=85; tickPower(1);
+  check(a.trip==='过温' && a.v===0 && b.v>4, '过温分组锁断');
+  a.temp=25; w.resetProtection(); tickPower(80);
+  w.params.axisLimit=.5; w.setFault('jamSR',true); tickPower(1);
+  check(pw.axes.SR && pw.each.SR===0 && pw.volts.SET>4,'单轴堵转超过模型阈值');
 }
 
 // 每个场景按界面默认（典型参数）跑，看它承诺的效果有没有出现
