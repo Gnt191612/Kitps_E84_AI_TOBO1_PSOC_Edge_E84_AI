@@ -95,6 +95,10 @@ list(APPEND SRC
 )
 
 add_executable(${PROJECT_NAME}.elf ${SRC})
+option(SERVO_A_GUARD "启用 A 组试验性指令错峰" OFF)
+if(SERVO_A_GUARD)
+    target_compile_definitions(${PROJECT_NAME}.elf PRIVATE SERVO_A_GUARD=1)
+endif()
 target_compile_options(${PROJECT_NAME}.elf PRIVATE ${MCU_FLAGS})
 
 set(LD_SCRIPT "${CMAKE_SOURCE_DIR}/STM32H743ZITx_FLASH.ld")

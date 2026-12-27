@@ -29,6 +29,9 @@ typedef enum {
 } ServoOutCh_t;
 
 void     ServoOut_Init(void);
+/* 仅在初始化前选择试验策略。实机没有电流或轴位置反馈。 */
+void     ServoOut_SetGuard(uint8_t enabled);
+uint8_t  ServoOut_Pending(ServoOutCh_t ch);
 /* 记下目标脉宽并尽快输出；写入失败时由 ServoOut_Poll 重试 */
 void     ServoOut_SetPulseUs(ServoOutCh_t ch, uint32_t us);
 /* 每轮主循环调用：重试失败的通道，驱动板掉电复位后重新初始化 */

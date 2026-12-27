@@ -11,6 +11,7 @@ static float s_tilt_angle[GIMBAL_COUNT] = {90.0f, 90.0f, 90.0f};
 static float s_pan_angle[GIMBAL_COUNT] = {135.0f, 135.0f, 135.0f};
 static float s_pan_target[GIMBAL_COUNT] = {135.0f, 135.0f, 135.0f};
 static uint32_t s_pan_deadline[GIMBAL_COUNT] = {0U, 0U, 0U};
+static uint32_t s_pan_duration[GIMBAL_COUNT];
 static uint8_t s_pan_moving[GIMBAL_COUNT] = {0U, 0U, 0U};
 
 static float ClampPanAngle(float angle)
@@ -106,8 +107,8 @@ void Gimbal_MovePanTo(GimbalId_t gimbal, float angle_deg)
     }
 
     s_pan_target[gimbal] = target;
-    s_pan_deadline[gimbal] = HAL_GetTick() +
-        (uint32_t)(abs_delta * (float)GIMBAL_PAN_135_MOVE_MS / 135.0f);
+    s_pan_duration[gimbal] = (uint32_t)(abs_delta * (float)GIMBAL_PAN_135_MOVE_MS / 135.0f);
+    s_pan_deadline[gimbal] = HAL_GetTick() + s_pan_duration[gimbal];
     s_pan_moving[gimbal] = 1U;
     Gimbal_SetPan(gimbal, target);
 }
@@ -122,7 +123,9 @@ void Gimbal_Update(void)
 {
     uint32_t now = HAL_GetTick();
     for (uint8_t i = 0; i < GIMBAL_COUNT; i++) {
-        if (s_pan_moving[i] && (int32_t)(now - s_pan_deadline[i]) >= 0) {
+        if (s_pan_moving[i] && ServoOut_Pending(s_pan_ch[i])) {
+            s_pan_deadline[i] = now + s_pan_duration[i];
+        } else if (s_pan_moving[i] && (int32_t)(now - s_pan_deadline[i]) >= 0) {
             s_pan_moving[i] = 0U;
         }
     }
@@ -130,7 +133,8 @@ void Gimbal_Update(void)
 
 uint8_t Gimbal_IsPanMoving(GimbalId_t gimbal)
 {
-    return (gimbal < GIMBAL_COUNT) ? s_pan_moving[gimbal] : 0U;
+    return gimbal < GIMBAL_COUNT && (s_pan_moving[gimbal] ||
+        ServoOut_Pending(s_pan_ch[gimbal]) || ServoOut_Pending(s_tilt_ch[gimbal]));
 }
 
 float Gimbal_GetEstimatedPan(GimbalId_t gimbal)

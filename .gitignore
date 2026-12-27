@@ -65,6 +65,7 @@ mtbx/
 
 # Rust 固件的 Cargo.lock 必须入库（上面的 *.lock 会误伤）
 !Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640_rust/Cargo.lock
+!Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/ESP32_ov2640/dependencies.lock
 
 # === SDK 自带的 HTML/JS 文档 ===
 *.html
@@ -78,6 +79,18 @@ mtbx/
 !feature_results.md
 
 # === 图像/媒体 ===
+# 训练数据仅留本地，按目录排除，覆盖改名、无扩展名和中间缓存。
+dataset/
+datasets/
+training_data/
+训练集/
+训练照片/
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.heic
+*.jfif
 *.png
 *.jpg
 *.jpeg

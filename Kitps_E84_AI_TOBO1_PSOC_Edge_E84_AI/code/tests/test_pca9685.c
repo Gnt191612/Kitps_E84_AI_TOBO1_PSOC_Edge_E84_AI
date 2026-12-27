@@ -37,6 +37,7 @@ static void poll_ms(uint32_t ms) { for (uint32_t i = 0; i < ms; i++) { stub_tick
 int main(void)
 {
     printf("[pca9685]\n");
+    ServoOut_SetGuard(1);
     ServoOut_Init();
     CHECK(ServoOut_Ready(), "driver board found");
     CHECK(stub_pca_reg(PCA9685_REG_PRESCALE) == 121, "prescale for 50 Hz, got %d", stub_pca_reg(PCA9685_REG_PRESCALE));
@@ -77,6 +78,36 @@ int main(void)
     CHECK(stub_pca_reg(PCA9685_REG_PRESCALE) == 121, "reinitialized after power loss");
     CHECK_NEAR(s_us[0], 2000, 6, "radar pulse restored");
     CHECK_NEAR(s_us[6], 2500, 6, "84E tilt pulse restored");
+
+    /* 组内错峰不占用雷达和识别轴；同轴更新不重置排队时间。 */
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_PAN, 1500);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_TILT, 1500);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM1_PAN, 1500);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM1_TILT, 1500);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM2_PAN, 1800);
+    CHECK(s_us[1] && !s_us[2] && !s_us[3] && !s_us[4] && s_us[5], "首帧只启动一根跟踪轴");
+    poll_ms(19);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_TILT, 1600);
+    CHECK(!s_us[2] && ServoOut_Pending(SERVO_OUT_CAM0_TILT), "不足一帧保持排队");
+    poll_ms(1);
+    CHECK_NEAR(s_us[2], 1600, 6, "最新脉宽生效");
+    poll_ms(40);
+    CHECK(s_us[3] && s_us[4] && !ServoOut_Pending(SERVO_OUT_CAM1_TILT), "四轴均完成写入");
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_PAN, 1900);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_PAN, 1500);
+    CHECK(!ServoOut_Pending(SERVO_OUT_CAM0_PAN), "撤销未发动作");
+    ServoOut_SetPulseUs(SERVO_OUT_CAM1_PAN, 1550);
+    poll_ms(9);
+    CHECK(ServoOut_Pending(SERVO_OUT_CAM1_PAN), "短停恢复间隔未满");
+    poll_ms(1);
+    CHECK_NEAR(s_us[3], 1550, 6, "短停恢复间隔为半帧");
+    poll_ms(20);
+    s_fail = 1;
+    ServoOut_SetPulseUs(SERVO_OUT_CAM1_TILT, 1700);
+    CHECK(!ServoOut_Ready() && ServoOut_Pending(SERVO_OUT_CAM1_TILT), "总线异常保留请求");
+    s_fail = 0;
+    poll_ms(100);
+    CHECK_NEAR(s_us[4], 1700, 6, "驱动重新初始化后按队列补发");
 
     TEST_REPORT("pca9685");
 }

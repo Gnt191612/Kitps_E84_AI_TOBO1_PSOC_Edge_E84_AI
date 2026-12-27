@@ -498,6 +498,13 @@ async function scheduling() {
     guarded.servos.SBP.pos === 90.7 && !guarded.power.motion.forced, '两轴在余量允许时完成微调');
   const light = await resumePair(4,0.4);
   check(!light.power.motion.queue && light.servos.SBT.pos > 90 && light.servos.SBP.pos > 90, '低负载不额外错峰');
+  const fw = await make('empty','typical',1,{motionMode:5,mountErr:3});
+  const ref = await make('empty','typical',1,{mountErr:3});
+  fw.advance(19);
+  check(fw.power.motion.queue === 3 && fw.servos.SAP && fw.servos.SEP && !fw.servos.SAT, 'H7 实际写入错峰，识别轴独立');
+  fw.advance(45);
+  check(!fw.power.motion.queue && fw.power.motion.delayed === 3 && fw.power.motion.maxWait === 59, '固件排队统计不叠加模型错峰');
+  check(keys.every(k=>fw.servos[k].err===ref.servos[k].err), '改变写入顺序不改变安装误差');
 }
 
 async function power() {

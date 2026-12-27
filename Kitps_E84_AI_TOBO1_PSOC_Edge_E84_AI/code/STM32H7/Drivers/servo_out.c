@@ -23,12 +23,50 @@ static uint16_t s_sent[SERVO_OUT_COUNT];
 static uint8_t  s_dirty = 0U;          /* 第 i 位 = 第 i 路还没写成功 */
 static uint32_t s_last_poll, s_last_check, s_last_log, s_logged_errors;
 
+#ifndef SERVO_A_GUARD
+#define SERVO_A_GUARD 0
+#endif
+static uint8_t s_guard = SERVO_A_GUARD;
+static uint8_t s_started_a;
+static uint32_t s_last_a, s_queued[SERVO_OUT_COUNT];
+static uint32_t s_written[SERVO_OUT_COUNT];
+#define GROUP_A_MASK 0x1EU
+#define IDLE_MS 50U
+#define RESUME_MS (POLL_MS / 2U)
+
+/* 仅限制寄存器写入时间，不能据此推断实际电机启动时刻。 */
+static uint8_t CanWrite(uint8_t ch, uint32_t now)
+{
+    uint32_t gap = s_sent[ch] != 0xFFFFU && now - s_written[ch] < IDLE_MS ? RESUME_MS : POLL_MS;
+    return !s_started_a || now - s_last_a >= gap;
+}
+
+static uint8_t Guarded(ServoOutCh_t ch)
+{
+    return s_guard && ch >= SERVO_OUT_CAM0_PAN && ch <= SERVO_OUT_CAM1_TILT;
+}
+
+void ServoOut_SetGuard(uint8_t enabled)
+{
+    if (!s_init) s_guard = enabled;
+}
+
+uint8_t ServoOut_Pending(ServoOutCh_t ch)
+{
+    return Guarded(ch) && (s_dirty & (1U << ch));
+}
+
 static void Flush(uint8_t ch)
 {
     uint16_t c = Pca9685_UsToCount(s_want_us[ch]);
     if (!s_ready) { s_dirty |= (uint8_t)(1U << ch); return; }
     if (Pca9685_SetChannel(ch, (uint16_t)(ch * PCA9685_STAGGER), c) == 0) {
         s_sent[ch] = c;
+        if (Guarded(ch)) {
+            s_last_a = HAL_GetTick();
+            s_written[ch] = s_last_a;
+            s_started_a = 1U;
+        }
         s_dirty &= (uint8_t)~(1U << ch);
     } else {
         s_dirty |= (uint8_t)(1U << ch);
@@ -43,7 +81,10 @@ static void Start(void)
     if (!s_ready) { s_errors++; return; }
     for (uint8_t i = 0; i < SERVO_OUT_COUNT; i++) {
         s_sent[i] = 0xFFFFU;
-        if (s_want_us[i]) s_dirty |= (uint8_t)(1U << i);   /* 驱动板重新上电后补发全部角度 */
+        if (s_want_us[i]) {
+            s_queued[i] = HAL_GetTick();
+            s_dirty |= (uint8_t)(1U << i);   /* 驱动板重新上电后补发全部角度 */
+        }
     }
 }
 
@@ -60,6 +101,22 @@ void ServoOut_SetPulseUs(ServoOutCh_t ch, uint32_t us)
     if (ch >= SERVO_OUT_COUNT) return;
     if (!s_init) ServoOut_Init();
     s_want_us[ch] = us;
+    if (Guarded(ch)) {
+        uint8_t bit = (uint8_t)(1U << ch);
+        if (s_ready && Pca9685_UsToCount(us) == s_sent[ch]) {
+            s_dirty &= (uint8_t)~bit;
+            return;
+        }
+        uint32_t now = HAL_GetTick();
+        if (s_ready && !(s_dirty & GROUP_A_MASK) && CanWrite(ch, now)) {
+            s_queued[ch] = now;
+            Flush((uint8_t)ch);
+            return;
+        }
+        if (!(s_dirty & bit)) s_queued[ch] = now;
+        s_dirty |= bit;
+        return;
+    }
     if (Pca9685_UsToCount(us) == s_sent[ch] && !(s_dirty & (1U << ch))) return;
     Flush((uint8_t)ch);
 }
@@ -68,8 +125,9 @@ void ServoOut_Poll(void)
 {
     if (!s_init) return;
     uint32_t now = HAL_GetTick();
-    if ((now - s_last_poll) < POLL_MS) return;
-    s_last_poll = now;
+    if ((now - s_last_poll) < POLL_MS) {
+        if (!s_guard || !s_ready || !(s_dirty & GROUP_A_MASK) || now - s_last_a < RESUME_MS) return;
+    } else s_last_poll = now;
 
     if (s_ready && (now - s_last_check) >= CHECK_MS) {
         s_last_check = now;
@@ -81,9 +139,14 @@ void ServoOut_Poll(void)
         }
     }
     if (!s_ready) Start();
+    /* 先处理等待最久的 A 组指令，短停重启、上电和断线重发均走同一队列。 */
+    uint8_t next = SERVO_OUT_COUNT;
     for (uint8_t i = 0; i < SERVO_OUT_COUNT && s_ready; i++) {
-        if (s_dirty & (1U << i)) Flush(i);
+        if (!(s_dirty & (1U << i))) continue;
+        if (!Guarded(i)) Flush(i);
+        else if (next == SERVO_OUT_COUNT || now - s_queued[i] > now - s_queued[next]) next = i;
     }
+    if (s_ready && next < SERVO_OUT_COUNT && CanWrite(next, now)) Flush(next);
     if (s_errors != s_logged_errors && (now - s_last_log) >= LOG_MS) {
         s_last_log = now;
         s_logged_errors = s_errors;
@@ -119,6 +182,8 @@ void ServoOut_SetPulseUs(ServoOutCh_t ch, uint32_t us)
 }
 
 void ServoOut_Poll(void) {}
+void ServoOut_SetGuard(uint8_t enabled) { (void)enabled; }
+uint8_t ServoOut_Pending(ServoOutCh_t ch) { (void)ch; return 0U; }
 #endif
 
 uint8_t  ServoOut_Ready(void) { return s_ready; }

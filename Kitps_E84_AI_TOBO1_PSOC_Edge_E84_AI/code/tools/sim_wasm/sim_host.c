@@ -12,6 +12,7 @@
 #include "scheduler.h"
 #include "gimbal.h"
 #include "servo.h"
+#include "servo_out.h"
 #include "protocol.h"
 #include "cmd_84e.h"
 #include "cmd_esp32.h"
@@ -155,6 +156,14 @@ JS_EXPORT("fw_init") void fw_init(void)
     Gimbal_Init();
     Radar_Process_Init();
     Scheduler_Init();
+}
+JS_EXPORT("fw_guard") void fw_guard(int enabled) { ServoOut_SetGuard(enabled != 0); }
+JS_EXPORT("fw_pending") unsigned fw_pending(void)
+{
+    unsigned mask = 0;
+    for (unsigned i = SERVO_OUT_CAM0_PAN; i <= SERVO_OUT_CAM1_TILT; ++i)
+        if (ServoOut_Pending((ServoOutCh_t)i)) mask |= 1U << i;
+    return mask;
 }
 /* 推进 1 ms 并执行一轮主循环 */
 JS_EXPORT("fw_step") void fw_step(void)

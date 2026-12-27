@@ -195,6 +195,7 @@
     this.maskStart = this.maskEnd = this.recoveredAt = null;
     this.log = [];
     this.servos = {};
+    this.mountErrors = null;
     this.power = Object.assign({ a: 0, v: POWER.SRC_V, f: 1 }, ubec.create(this.params));
     this.uart = [];
     // 0 为识别板，1、2 为 A、B。只统计识别/跟踪任务，不把释放命令算作一次申请。
@@ -227,6 +228,7 @@
     return WebAssembly.instantiate(this.module, imports).then(function (inst) {
       self.fw = inst.exports;
       self.mem = inst.exports.memory;
+      self.fw.fw_guard(self.params.motionMode === 5);
       self.fw.fw_init();
       return self;
     });
@@ -285,7 +287,13 @@
     var cmd = (us - 500) / 2000 * (tilt ? 180 : 270);
     var s = this.servos[key];
     if (!s) {
-      var err = this.params.mountErr ? (this.rng.next() * 2 - 1) * this.params.mountErr : 0;
+      // 固件错峰会改变首次脉冲次序，按原通道顺序抽取安装误差，保持配对种子一致。
+      if (key === 'SAP' && this.params.motionMode === 5 && this.params.mountErr && !this.mountErrors) {
+        this.mountErrors = {};
+        for (const axis of ['SAP','SAT','SBP','SBT','SEP','SET']) this.mountErrors[axis] = (this.rng.next() * 2 - 1) * this.params.mountErr;
+      }
+      var err = this.mountErrors && key in this.mountErrors ? this.mountErrors[key] :
+        this.params.mountErr ? (this.rng.next() * 2 - 1) * this.params.mountErr : 0;
       s = this.servos[key] = { cmd: cmd, pos: cmd, err: err, idle: 999, surge: 0 };
     }
     s.cmd = cmd;
@@ -600,6 +608,20 @@
     this.stepBoard(this.boards[0]);
     this.stepBoard(this.boards[1]);
     this.fw.fw_step();
+    if (this.params.motionMode === 5) {
+      // 只观察固件队列，不能用 s.wait 再次阻止舵机执行已经收到的脉冲。
+      var q = this.power.motion, pending = this.fw.fw_pending();
+      q.queue = 0;
+      if (!q.wait) q.wait = {};
+      for (const i of ubec.groups[0]) {
+        const k = ubec.channels[i];
+        if (!(pending & (1 << i))) { q.wait[k] = 0; continue; }
+        if (!q.wait[k]) q.delayed++;
+        q.queue++;
+        q.wait[k] = (q.wait[k] || 0) + 1;
+        q.maxWait = Math.max(q.maxWait, q.wait[k]);
+      }
+    }
     if (this.e84 && this.metrics.bgAt !== null) this.busy84++;
     if (this.lab && this.t % 10 === 0) this.lab.record(this);
 

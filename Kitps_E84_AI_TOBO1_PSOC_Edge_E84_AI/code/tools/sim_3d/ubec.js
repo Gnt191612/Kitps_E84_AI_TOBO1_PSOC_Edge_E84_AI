@@ -17,7 +17,7 @@
   param('ambient', '环境温度', '℃', 25, 0, 60, 1);
   param('thermalR', '等效热阻', '℃/W', 15, 1, 60, 1);
   param('tempLimit', '过温锁断', '℃', 80, 40, 110, 1);
-  const modes = ['原控制', '仅错峰', '仅加减速', '错峰＋加减速', '错峰＋短停保护'];
+  const modes = ['原控制', '仅错峰', '仅加减速', '错峰＋加减速', '错峰＋短停保护', 'H7 固件错峰（试验）'];
   param('motionMode', 'A 组协同控制', '', 0, 0, modes.length - 1, 1);
   param('startGap', '最小启动间隔', 'ms', 20, 20, 60, 20);
   param('guardV', '启动预测下限', 'V', 4.85, 4.8, 4.95, 0.01);
@@ -49,7 +49,7 @@
   function schedule(w, g, limits) {
     const p = w.params, pw = w.power, m = pw.motion;
     const protect = p.motionMode === 4;
-    const enabled = protect || (p.motionMode & 1);
+    const enabled = protect || p.motionMode === 1 || p.motionMode === 3;
     const resumes = protect ? [] : null;
     m.queue = 0;
     if (m.gap > 0) m.gap--;

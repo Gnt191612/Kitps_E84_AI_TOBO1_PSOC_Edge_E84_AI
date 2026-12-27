@@ -1,5 +1,9 @@
 # KIT_PSE84_AI 多板协作目标跟踪系统
 
+**第一次参与？** 先读 [队员上手指南](Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/START_HERE.md)，再按分工选择仿真、固件或源码。比赛、大创和攀登杯共用这套样机；仿真用于团队异地调试，不能代替实测。
+
+**2026-12-27 联调包：** [四板固件及校验清单](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27/Firmware-20261227.zip) · [版本说明及配套仿真](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/tag/team-2026.12.27)。H7 默认版和错峰试验版二选一；试验版有 2/90 轮跟踪退化，尚未完成整机上板验收。
+
 **下载 3D 仿真软件：** [免安装版 zip（推荐）](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/latest/download/Sim3D-Portable.zip) · [Windows 安装版](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/latest/download/Sim3D-Windows.exe) · [全部版本](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases)
 
 下载 zip，全部解压后双击“启动3D仿真.bat”即可。只需要 Edge 或 Chrome（Windows 10/11 自带 Edge），不需要联网和管理员权限。
@@ -70,6 +74,8 @@ Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/
 
 ## 构建
 
+当前四板组合、H7 试验开关及复现命令见 [固件说明](Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/FIRMWARE.md)。默认 H7 不启用试验错峰。
+
 ### STM32H743ZIT6
 
 依赖 CMake、Ninja 和 Arm GNU Toolchain。将工具链 `bin` 目录加入 `PATH`，或设置 `ARM_GCC_PATH`：
@@ -84,7 +90,7 @@ cmake --build build
 
 ### GOOUUU ESP32-S3-CAM N16R8 + OV2640
 
-依赖 ESP-IDF 5.x，目标芯片必须是 `esp32s3`：
+本次验证使用 ESP-IDF 5.3.2，目标芯片必须是 `esp32s3`。先在仓库根目录运行 `git submodule update --init --recursive` 获取相机驱动，再打开已激活的 ESP-IDF 终端：
 
 ```powershell
 cd Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI\code\ESP32_ov2640
@@ -220,6 +226,8 @@ Linux / macOS 用 `sh run_tests.sh`。说明见 [`code/tests/README.md`](Kitps_E
 这些未知量不是软件默认值。现有角度映射和 PID 参数仅供编译与台架校准起点使用，不能作为无人值守通电依据。
 
 ## 协作约定
+
+- **禁止上传训练照片**，包括压缩包、截图、嵌入文档的原图及转换后的像素数据。不要强制添加数据集；提交前逐个检查暂存文件。
 
 - 不提交工具链、构建目录、个人令牌、Wi-Fi 密码、串口号和本机绝对路径。
 - 修改通信帧时必须同步 H7、ESP32 和 84E，并注明字段偏移、类型和单位。

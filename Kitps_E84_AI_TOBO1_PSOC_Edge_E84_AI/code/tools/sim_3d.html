@@ -1524,7 +1524,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     row(axes, 0, ['通道','末端 V','负载 A','状态']);
     window.SimUBEC.channels.forEach(function (k,i) {
       var state = pw.axes[k] || (world.servoCut(k) ? '断线' : !pw.volts[k] ? '无电' : world.flags['jam'+k] ? '堵转' : '运行');
-      if (state === '运行' && world.servos[k] && world.servos[k].wait) state = '排队';
+      if (state === '运行' && ((world.servos[k] && world.servos[k].wait) || (q.wait && q.wait[k]))) state = '排队';
       row(axes,i+1,['CH'+i+' '+k,(pw.volts[k] || 0).toFixed(3),(pw.each[k] || 0).toFixed(3),state]).cells[3].className = state === '运行' ? '' : 'warn';
     });
     if (Object.keys(pw.axes).length) { src.className = 'warn'; src.textContent += ' 单轴锁断：' + Object.keys(pw.axes).join('、'); }
@@ -1561,7 +1561,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     var pr = $('livePresets'); pr.textContent = '';
     Object.keys(W3D.PRESETS).forEach(function (k) {
       var b = document.createElement('button'); b.textContent = W3D.PRESETS[k].label;
-      b.onclick = function () { var p = W3D.presetParams(k); Object.keys(p).forEach(function (q) { world.params[q] = p[q]; }); saveLiveParams(); renderLiveParams(); }; pr.appendChild(b);
+      b.onclick = function () { var p = W3D.presetParams(k); Object.keys(p).forEach(function (q) { world.params[q] = p[q]; }); saveLiveParams(); startLive(liveScene, { keep: true, keepView: true }); }; pr.appendChild(b);
     });
     renderLiveFaults(); renderLiveParams(); renderLivePower();
     $('lvWalkO').textContent = $('lvWalk').value + ' cm/s';
@@ -1589,7 +1589,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   };
   $('lvPImport').onchange = function (e) {
     var f = e.target.files[0]; e.target.value = ''; if (!f || !world) return;
-    f.text().then(function (txt) { cleanParams(JSON.parse(txt), world.params); saveLiveParams(); renderLiveParams(); addLog('已导入模型参数', 'good'); }).catch(function () { alert('参数文件读不了，需要是导出的 JSON 文件'); });
+    f.text().then(function (txt) { cleanParams(JSON.parse(txt), world.params); saveLiveParams(); startLive(liveScene, { keep: true, keepView: true }); addLog('已导入模型参数', 'good'); }).catch(function () { alert('参数文件读不了，需要是导出的 JSON 文件'); });
   };
   function runBatch() {
     if (!world || !worldModule) return Promise.resolve();
