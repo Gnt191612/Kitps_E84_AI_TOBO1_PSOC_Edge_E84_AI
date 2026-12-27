@@ -17,8 +17,8 @@
   param('ambient', '环境温度', '℃', 25, 0, 60, 1);
   param('thermalR', '等效热阻', '℃/W', 15, 1, 60, 1);
   param('tempLimit', '过温锁断', '℃', 80, 40, 110, 1);
-  const modes = ['原控制', '仅错峰', '仅加减速', '错峰＋加减速'];
-  param('motionMode', 'A 组协同控制', '', 0, 0, 3, 1);
+  const modes = ['原控制', '仅错峰', '仅加减速', '错峰＋加减速', '错峰＋短停保护'];
+  param('motionMode', 'A 组协同控制', '', 0, 0, modes.length - 1, 1);
   param('startGap', '最小启动间隔', 'ms', 20, 20, 60, 20);
   param('guardV', '启动预测下限', 'V', 4.85, 4.8, 4.95, 0.01);
   param('rampMs', '加至满速时间', 'ms', 20, 5, 80, 5);
@@ -48,7 +48,9 @@
   // 排队期间持续读取最新指令，不回放已经过期的目标位置。
   function schedule(w, g, limits) {
     const p = w.params, pw = w.power, m = pw.motion;
-    const enabled = p.motionMode & 1;
+    const protect = p.motionMode === 4;
+    const enabled = protect || (p.motionMode & 1);
+    const resumes = protect ? [] : null;
     m.queue = 0;
     if (m.gap > 0) m.gap--;
     let first = null, rank = -1, load = 0;
@@ -61,6 +63,12 @@
       }
       const jam = w.flags['jam' + k];
       const moving = Math.abs(s.cmd - s.pos) > 0.01 || Math.abs(s.velocity || 0) > 1e-8;
+      // 短停后仍可能处于启动电流窗口。只分开有压降风险的恢复动作，不打断连续运动。
+      if (protect && !jam && moving && s.idle > 0 && s.idle < limits.IDLE_MS && s.surge) {
+        resumes.push(s);
+        load += p.servoHoldA;
+        continue;
+      }
       if (jam || !moving || s.idle < limits.IDLE_MS) {
         s.wait = 0;
         load += jam || (moving && s.surge) ? p.servoSurgeA : moving ? p.servoMoveA : p.servoHoldA;
@@ -72,12 +80,27 @@
       m.queue++;
       load += p.servoHoldA;
     }
-    if (!first) return;
-    const next = load - p.servoHoldA + p.servoSurgeA;
-    const drop = next * p.lineA + p.servoSurgeA * p.axisR + Math.max(0, next - g.a) * p.stepR;
-    const ready = g.v - drop / 1000 >= p.guardV && next * 1.3 <= p.limitA;
+    if (!first && !resumes?.length) return;
+    const extra = p.servoSurgeA - p.servoHoldA;
+    function fits(next) {
+      const drop = next * p.lineA + p.servoSurgeA * p.axisR + Math.max(0, next - g.a) * p.stepR;
+      return g.v - drop / 1000 >= p.guardV && next * 1.3 <= p.limitA;
+    }
+    if (resumes) {
+      resumes.sort((a,b) => (b.wait || 0) - (a.wait || 0));
+      for (const s of resumes) {
+        if (fits(load + extra)) {
+          s.wait = 0;
+          load += extra;
+        } else {
+          s.wait = (s.wait || 0) + 1;
+          m.queue++;
+        }
+      }
+    }
+    const ready = fits(load + extra);
     // 预测余量是软约束，超时放行仍经过真实的仿真保护，不跳过限流或锁断。
-    if (!m.gap && (ready || first.wait > 120)) {
+    if (first && !m.gap && (ready || first.wait > 120)) {
       if (!ready) m.forced++;
       m.gap = p.startGap;
       m.queue--;

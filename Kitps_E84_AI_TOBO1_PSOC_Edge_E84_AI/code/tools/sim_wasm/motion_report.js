@@ -17,18 +17,22 @@ function regress(m, b) {
 }
 
 async function main() {
-  for (const [scene,lineA,servoSurgeA] of cases) {
+  const stress = process.argv.includes('--stress');
+  const seed = stress ? 11 : 1;
+  const scenarios = stress ? ['orbit','intrude','twoPeople'].map(scene => [scene,25,1]) : cases;
+  for (const [scene,lineA,servoSurgeA] of scenarios) {
     let base;
     const profiles = modes.map((name,mode) => [mode,name,20]);
     profiles.push([3,'联合短坡',5]);
     for (const [motionMode, name, rampMs] of profiles) {
+      if (stress && ![0,1,4].includes(motionMode)) continue;
       const params = {...presetParams('typical'),lineA,servoSurgeA,motionMode,rampMs};
-      const {trials} = await runTrials({module:firmware, params, n:10, seed:1, scene});
+      const {trials} = await runTrials({module:firmware, params, n:10, seed, scene});
       if (!motionMode) base = trials;
       let worse = 0;
       trials.forEach((m,i) => {
         const a = m.rails[0], q = m.motion, bad = regress(m,base[i]);
-        if (!m.personMs || m.seed !== i+1 || !Number.isFinite(a.min)) throw Error('场景或种子异常');
+        if (!m.personMs || m.seed !== i+seed || !Number.isFinite(a.min)) throw Error('场景或种子异常');
         if (bad) worse++;
         rows.push([scene,lineA,servoSurgeA,name,m.seed,a.min,a.peak,a.lowMs,a.limitMs,q.delayed,q.maxWait,q.forced,
           m.lockMs,m.presentMs,m.trackedMs,m.personMs,m.personTrackedMs,m.lost,m.hoStart,m.handover,m.maxGap,bad,
@@ -37,6 +41,7 @@ async function main() {
       console.log(scene,lineA,servoSurgeA,name,'最低端压',Math.min(...trials.map(m=>m.rails[0].min)).toFixed(4),'退化轮数',worse);
     }
   }
-  if (process.argv.includes('--csv')) require('fs').writeFileSync(require('path').join(__dirname,'motion_trials.csv'), '\uFEFF'+rows.join('\n')+'\n');
+  const file = stress ? 'motion_stress.csv' : 'motion_trials.csv';
+  if (process.argv.includes('--csv')) require('fs').writeFileSync(require('path').join(__dirname,file), '\uFEFF'+rows.join('\n')+'\n');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

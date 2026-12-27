@@ -479,6 +479,25 @@ async function scheduling() {
   weak.flags.offA = true;
   weak.stepPower();
   check(!weak.servos.SAT.wait && !weak.power.motion.queue && !weak.power.rails[0].a, '断电清除队列');
+
+  // 复现绕行接力：一轴持续运动，另外两轴短停后同时收到微调命令。
+  async function resumePair(mode, surge) {
+    const sim = await setup(mode);
+    sim.params.servoSurgeA = surge;
+    sim.servos.SAP.idle = 0;
+    sim.servos.SAT.cmd = 90;
+    for (const key of ['SBP','SBT']) Object.assign(sim.servos[key],{idle:35,surge:25,cmd:90.7});
+    sim.stepPower();
+    return sim;
+  }
+  const old = await resumePair(1,1), guarded = await resumePair(4,1);
+  check(old.power.rails[0].end < 4.85 && guarded.power.rails[0].end >= 4.85, '保护短停恢复时的瞬态端压');
+  check(guarded.power.motion.queue === 1 && guarded.servos.SAP.pos === old.servos.SAP.pos, '只拆开高风险恢复，不打断连续运动');
+  ticks(guarded,10);
+  check(guarded.power.rails[0].min >= 4.85 && guarded.servos.SBT.pos === 90.7 &&
+    guarded.servos.SBP.pos === 90.7 && !guarded.power.motion.forced, '两轴在余量允许时完成微调');
+  const light = await resumePair(4,0.4);
+  check(!light.power.motion.queue && light.servos.SBT.pos > 90 && light.servos.SBP.pos > 90, '低负载不额外错峰');
 }
 
 async function power() {
