@@ -442,6 +442,45 @@ async function servoBus() {
   check(Math.abs(w.servos.SR.cmd - a0) > 5, '接回后雷达继续扫描');
 }
 
+async function scheduling() {
+  section('A 组协同调度');
+  const keys = ['SAP','SAT','SBP','SBT'];
+  async function setup(motionMode) {
+    const w = await make('empty','typical',1,{motionMode});
+    w.advance(100);
+    for (const k of [...keys,'SR']) Object.assign(w.servos[k],{pos:90,cmd:160,idle:100,surge:0});
+    return w;
+  }
+  const raw = await setup(0), w = await setup(3);
+  const ticks = (sim,n) => { for (let i=0;i<n;i++) sim.stepPower(); };
+  raw.stepPower();
+  w.stepPower();
+  const {SAP,SAT,SBP} = w.servos;
+  check(keys.every(k=>raw.servos[k].pos>90) && w.power.motion.queue===3, '四轴同时请求时仅放行一轴');
+  check(w.servos.SR.pos===raw.servos.SR.pos && SAP.pos>90 && SAP.pos<raw.servos.SAP.pos, '只对跟踪轴加速');
+  SAT.cmd = SAT.pos;
+  SBP.cmd = 60;
+  ticks(w,19);
+  check(!SAT.wait && SBP.pos===90 && w.power.motion.queue===2, '撤回指令并保持最小间隔');
+  w.stepPower();
+  check(SBP.pos<90 && SAT.pos===90, '到期执行最新位置');
+  const v = SAP.velocity;
+  SAP.cmd = 60;
+  w.stepPower();
+  check(SAP.velocity>0 && SAP.velocity<v, '反向前先减速');
+  ticks(w,300);
+  check(SAP.pos===60 && !SAP.velocity && !w.power.motion.queue, '制动停稳且无饥饿');
+  const weak = await setup(1);
+  weak.params.limitA = 0.5;
+  ticks(weak,120);
+  check(weak.power.motion.queue===4 && weak.servos.SAP.pos===90, '预测电流不足时延后启动');
+  weak.stepPower();
+  check(weak.power.motion.forced===1 && weak.power.rails[0].limited, '超时放行仍受限流保护');
+  weak.flags.offA = true;
+  weak.stepPower();
+  check(!weak.servos.SAT.wait && !weak.power.motion.queue && !weak.power.rails[0].a, '断电清除队列');
+}
+
 async function power() {
   section('舵机供电');
   // 电流由固件的实际动作决定
@@ -668,6 +707,7 @@ async function main() {
   await noDuplicate();
   await servoBus();
   await power();
+  await scheduling();
   await labTests();
   await speedSweep();
   console.log(failed ? `失败 ${failed} 项，通过 ${passed} 项` : `全部通过：${passed} 项`);

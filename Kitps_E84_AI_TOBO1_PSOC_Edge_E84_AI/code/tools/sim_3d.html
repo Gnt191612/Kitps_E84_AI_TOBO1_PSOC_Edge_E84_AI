@@ -192,6 +192,9 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       <div class="btns"><button data-view="power">查看配电</button><button id="ubReset">复位保护</button></div>
       <p id="ubSource" class="hint"></p>
       <table id="ubRails" style="table-layout:fixed;font-variant-numeric:tabular-nums"></table>
+      <label>A 组协同策略（切换后重跑）<select id="motionMode"></select></label>
+      <p id="motionStats" class="hint"></p>
+      <details><summary>错峰与加减速参数</summary><div id="motionParams"></div></details>
       <details><summary>逐轴电压、电流与故障注入</summary>
         <table id="ubAxes"></table>
         <div id="ubFaults"></div>
@@ -1361,6 +1364,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       var d = W3D.PARAMS[k], v = src ? src[k] : undefined;
       if (typeof v === 'number' && isFinite(v)) base[k] = Math.max(d.min, Math.min(d.max, v));
     });
+    base.motionMode = Math.round(base.motionMode);
     return base;
   }
   function loadLiveParams() {
@@ -1460,11 +1464,19 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       l.appendChild(c); l.appendChild(document.createTextNode(' 拔掉：' + n.title)); box.appendChild(l);
     });
   }
+  window.SimUBEC.modes.forEach(function (name,i) { $('motionMode').add(new Option(name,i)); });
+  $('motionMode').onchange = function () {
+    world.params.motionMode = +this.value;
+    saveLiveParams();
+    startLive(liveScene, { keep: true, keepView: true });
+  };
   function renderLiveParams() {
-    $('liveParams').textContent = $('ubParams').textContent = '';
+    $('motionMode').value = world.params.motionMode;
+    $('liveParams').textContent = $('ubParams').textContent = $('motionParams').textContent = '';
     Object.keys(W3D.PARAMS).forEach(function (k) {
-      if (k === 'powerLimitA') return;
+      if (k === 'powerLimitA' || k === 'motionMode') return;
       var box = $(window.SimUBEC.params[k] ? 'ubParams' : 'liveParams');
+      if (['startGap','guardV','rampMs'].includes(k)) box = $('motionParams');
       var d = W3D.PARAMS[k], wrap = document.createElement('div'); wrap.className = 'param';
       var row = document.createElement('div'); row.className = 'row';
       var name = document.createElement('span'); name.textContent = d.label; row.appendChild(name);
@@ -1490,6 +1502,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   ['buyW', 'buyR', 'buyV'].forEach(function (id) { $(id).onchange = renderPurchase; });
   function renderRails() {
     var pw = world.power, t = $('ubRails');
+    var q = pw.motion;
+    $('motionStats').textContent = '排队 ' + q.queue + ' 轴 · 累计延后 ' + q.delayed + ' 次 · 最长 ' + q.maxWait + ' ms · 超时放行 ' + q.forced + ' 次';
     function row(table, i, fields) {
       var tr = table.rows[i] || table.insertRow();
       fields.forEach(function (v, j) { (tr.cells[j] || tr.insertCell()).textContent = v; });
@@ -1510,6 +1524,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     row(axes, 0, ['通道','末端 V','负载 A','状态']);
     window.SimUBEC.channels.forEach(function (k,i) {
       var state = pw.axes[k] || (world.servoCut(k) ? '断线' : !pw.volts[k] ? '无电' : world.flags['jam'+k] ? '堵转' : '运行');
+      if (state === '运行' && world.servos[k] && world.servos[k].wait) state = '排队';
       row(axes,i+1,['CH'+i+' '+k,(pw.volts[k] || 0).toFixed(3),(pw.each[k] || 0).toFixed(3),state]).cells[3].className = state === '运行' ? '' : 'warn';
     });
     if (Object.keys(pw.axes).length) { src.className = 'warn'; src.textContent += ' 单轴锁断：' + Object.keys(pw.axes).join('、'); }
@@ -1606,9 +1621,11 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   var lastBatch = null;
   $('ubCsv').onclick = function () {
     var lines = ['场景,种子,母线峰值A,同时总峰值A,总路保护,单轴锁断,A峰值A,A最低V,A最高温度℃,A低压ms,A限流ms,A保护,B峰值A,B最低V,B最高温度℃,B低压ms,B限流ms,B保护'];
+    lines[0] += ',协同策略,延后次数,最长等待ms,超时放行次数';
     lastBatch.trials.forEach(function (m) {
       var row = [m.scene,m.seed,m.peakInput.toFixed(3),m.peakA.toFixed(3),m.busTrip,m.axisTrips];
       m.rails.forEach(function (g) { row.push(g.peak.toFixed(3),g.min.toFixed(3),g.maxTemp.toFixed(2),g.lowMs,g.limitMs,g.trip); });
+      row.push(window.SimUBEC.modes[m.motionMode],m.motion.delayed,m.motion.maxWait,m.motion.forced);
       lines.push(row.join(','));
     });
     saveCsv(lines.join('\r\n'), 'dual-ubec.csv');

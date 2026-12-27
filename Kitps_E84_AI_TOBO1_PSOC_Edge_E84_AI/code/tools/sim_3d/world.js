@@ -611,6 +611,11 @@
       m.presentMs++;
       var on = this.boards.some(function (b) { return b.actor && b.actor.kind === 'person' && b.state === 'tracking' && !b.lost; });
       if (on) m.trackedMs++;
+      m.personMs = (m.personMs || 0) + ppl.length;
+      m.personTrackedMs = m.personTrackedMs || 0;
+      for (const person of ppl) {
+        if (this.boards.some(b => b.actor === person && b.state === 'tracking' && !b.lost)) m.personTrackedMs++;
+      }
       if (m.lockAt !== null) m.maxGap = Math.max(m.maxGap || 0, this.t - (m.lastRx || m.lockAt));
     }
   };
@@ -748,7 +753,7 @@
         while (w.metrics.bgAt === null && guard++ < 120000) w.step();
         w.advance(dur);
         if (w.powerPath === 'dual') {
-          Object.assign(w.metrics, { scene: opts.scene, seed: w.seed, rails: w.power.rails,
+          Object.assign(w.metrics, { scene: opts.scene, seed: w.seed, rails: w.power.rails, motion: w.power.motion, motionMode: w.params.motionMode,
             busTrip: w.power.trip, axisTrips: Object.keys(w.power.axes).join('/') });
         }
         trials.push(w.metrics);

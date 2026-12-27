@@ -17,6 +17,11 @@
   param('ambient', '环境温度', '℃', 25, 0, 60, 1);
   param('thermalR', '等效热阻', '℃/W', 15, 1, 60, 1);
   param('tempLimit', '过温锁断', '℃', 80, 40, 110, 1);
+  const modes = ['原控制', '仅错峰', '仅加减速', '错峰＋加减速'];
+  param('motionMode', 'A 组协同控制', '', 0, 0, 3, 1);
+  param('startGap', '最小启动间隔', 'ms', 20, 20, 60, 20);
+  param('guardV', '启动预测下限', 'V', 4.85, 4.8, 4.95, 0.01);
+  param('rampMs', '加至满速时间', 'ms', 20, 5, 80, 5);
   names.forEach(n => {
     param('limit' + n, n + ' 组输出限流', 'A', 5, 0.1, 5, 0.1);
     param('fuse' + n, 'F' + n + ' 输入锁断', 'A', 2, 0.1, 4.7, 0.1);
@@ -27,6 +32,7 @@
   function create(p) {
     return {
       inputV: p.sourceV, inputA: 0, peakInput: 0, trip: '', each: {}, volts: {}, axes: {},
+      motion: { gap: 0, queue: 0, delayed: 0, maxWait: 0, forced: 0 },
       rails: groups.map((ids, i) => ({
         name: names[i], ids, v: 5, a: 0, peak: 0, min: 5, end: 5, temp: p.ambient, maxTemp: p.ambient,
         trip: '', status: '', input: 0, limited: false, lowMs: 0, limitMs: 0
@@ -38,6 +44,68 @@
     pw.axes = {};
     for (const g of pw.rails) g.trip = '';
   }
+  // 只调度 A 组静止后的新启动。优先等待最久的轴，同龄优先有任务的云台。
+  // 排队期间持续读取最新指令，不回放已经过期的目标位置。
+  function schedule(w, g, limits) {
+    const p = w.params, pw = w.power, m = pw.motion;
+    const enabled = p.motionMode & 1;
+    m.queue = 0;
+    if (m.gap > 0) m.gap--;
+    let first = null, rank = -1, load = 0;
+    for (const i of g.ids) {
+      const k = channels[i], s = w.servos[k];
+      if (!s) continue;
+      if (!enabled || g.disabled || g.trip || pw.trip || pw.axes[k] || w.servoCut(k) || w.flags['short' + k]) {
+        s.wait = 0;
+        continue;
+      }
+      const jam = w.flags['jam' + k];
+      const moving = Math.abs(s.cmd - s.pos) > 0.01 || Math.abs(s.velocity || 0) > 1e-8;
+      if (jam || !moving || s.idle < limits.IDLE_MS) {
+        s.wait = 0;
+        load += jam || (moving && s.surge) ? p.servoSurgeA : moving ? p.servoMoveA : p.servoHoldA;
+        continue;
+      }
+      s.wait = (s.wait || 0) + 1;
+      const score = 2 * s.wait + (w.boards[i <= 2 ? 0 : 1].id ? 1 : 0);
+      if (score > rank) { rank = score; first = s; }
+      m.queue++;
+      load += p.servoHoldA;
+    }
+    if (!first) return;
+    const next = load - p.servoHoldA + p.servoSurgeA;
+    const drop = next * p.lineA + p.servoSurgeA * p.axisR + Math.max(0, next - g.a) * p.stepR;
+    const ready = g.v - drop / 1000 >= p.guardV && next * 1.3 <= p.limitA;
+    // 预测余量是软约束，超时放行仍经过真实的仿真保护，不跳过限流或锁断。
+    if (!m.gap && (ready || first.wait > 120)) {
+      if (!ready) m.forced++;
+      m.gap = p.startGap;
+      m.queue--;
+      first.wait = 0;
+    }
+    for (const i of g.ids) {
+      const s = w.servos[channels[i]];
+      if (s && s.wait) {
+        if (s.wait === 1) m.delayed++;
+        m.maxWait = Math.max(m.maxWait, s.wait);
+      }
+    }
+  }
+
+  // 每毫秒的角位移。按剩余制动距离限速，换向时先减速；不假定缓启动能减小电流。
+  function ramp(s, d, speed, p, tilt) {
+    const a = p.servoSpeed * 0.001 / p.rampMs;
+    const stop = Math.sqrt(2 * a * Math.abs(d) + a * a / 4) - a / 2;
+    const target = Math.sign(d) * Math.min(speed, stop);
+    const prev = s.velocity || 0;
+    const v = prev + Math.max(-a, Math.min(a, target - prev));
+    s.velocity = Math.max(-speed, Math.min(speed, v));
+    s.pos = Math.max(0, Math.min(tilt ? 180 : 270, s.pos + s.velocity));
+    if (Math.abs(s.cmd - s.pos) <= 0.01 && Math.abs(s.velocity) <= a) {
+      s.pos = s.cmd;
+      s.velocity = 0;
+    }
+  }
   // 各轴以本毫秒的等效电导表示。支线串联、轴间并联，公共电阻仅计一次。
   function prepare(w, g, limits) {
     const p = w.params, pw = w.power, n = g.name, flags = w.flags;
@@ -45,13 +113,14 @@
     g.disabled = flags.busOff || flags['off' + n] || p.sourceV < 6;
     if (!pw.trip && !g.disabled && flags['ov' + n]) g.trip = '输出过压';
     if (g.temp >= p.tempLimit) g.trip = '过温';
+    if (n === 'A') schedule(w, g, limits);
     g.conductance = 0;
     for (const i of g.ids) {
       const k = channels[i], s = w.servos[k];
       pw.each[k] = 0;
       if (!pw.trip && !g.disabled && !g.trip && flags['short' + k] && !flags['wire' + k]) pw.axes[k] = '短路锁断';
       if (!s || w.servoCut(k) || pw.axes[k]) continue;
-      const moving = Math.abs(s.cmd - s.pos) > 0.01 || flags['jam' + k];
+      const moving = (!s.wait && (Math.abs(s.cmd - s.pos) > 0.01 || s.velocity)) || flags['jam' + k];
       if (moving && s.idle >= limits.IDLE_MS) s.surge = limits.SURGE_MS;
       const demand = !moving ? p.servoHoldA :
         (s.surge || flags['jam' + k] || pw.volts[k] <= limits.MIN_V ? p.servoSurgeA : p.servoMoveA);
@@ -118,16 +187,21 @@
         pw.each[k] = a;
         g.a += a;
         if (!s || w.servoCut(k) || pw.axes[k] || !v) {
-          if (s) s.idle = limits.IDLE_MS;
+          if (s) { s.idle = limits.IDLE_MS; s.velocity = 0; s.wait = 0; }
           continue;
         }
         g.end = Math.min(g.end, v);
         const d = s.cmd - s.pos;
-        if (Math.abs(d) <= 0.01 && !w.flags['jam' + k]) { s.idle++; continue; }
+        if (s.wait || (Math.abs(d) <= 0.01 && !s.velocity && !w.flags['jam' + k])) { s.idle++; continue; }
         s.idle = 0;
         if (s.surge) s.surge--;
         const f = Math.max(0, Math.min(1, (v - limits.MIN_V) / (limits.FULL_V - limits.MIN_V)));
-        if (!w.flags['jam' + k]) s.pos += Math.sign(d) * Math.min(Math.abs(d), p.servoSpeed * 0.001 * f);
+        if (w.flags['jam' + k]) s.velocity = 0;
+        else if (n === 'A' && (p.motionMode & 2)) ramp(s, d, p.servoSpeed * 0.001 * f, p, k.endsWith('T'));
+        else {
+          s.velocity = 0;
+          s.pos += Math.sign(d) * Math.min(Math.abs(d), p.servoSpeed * 0.001 * f);
+        }
       }
       g.input = bus > 0 ? g.a * g.v / (g.eff * bus) : 0;
       pw.inputA += g.input;
@@ -154,6 +228,6 @@
     if (pw.v < 4.8) m.lowMs++;
     if (!pw.f) m.stallMs++;
   }
-  const api = { channels, groups, params, create, reset, step };
+  const api = { channels, groups, params, modes, create, reset, step };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SimUBEC = api;
 })(this);
