@@ -216,8 +216,16 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       <div class="btns"><button id="orbitRun">运行 80 次仿真</button><button id="orbitSave" disabled>导出 CSV</button></div>
       <table id="orbitResults"></table>
       <p id="orbitNote" class="hint" role="status"></p>
-      <h2>单口 PD 供电预算（未实测）</h2>
+      <h2>单口 PD 供电预算（旧方案）</h2>
+      <p class="hint">三维接线图不适用于双 UBEC 装配。插电联调分组见 WIRING.md 第 7 节，尚未实测。</p>
       <p id="pdBudget" class="hint"></p>
+      <h2>历史采购试算 · 独立于实时控制</h2>
+      <p class="hint">羽博 → 取电、保险、掉档关断 → 科锐四口 3 A / 艺瓦特 S4 + YwRobot 八用七。均待核实。</p>
+      <label>容量 <select id="buyW"><option value="100">100 W / 10 A 候选</option><option value="60">60 W / 8 A 基准</option></select></label>
+      <label>PD 档 <select id="buyV"><option>20</option><option>15</option><option>12</option><option>9</option><option>5</option><option>0</option></select> V</label>
+      <label>公共回路 <select id="buyR"><option>20</option><option>50</option><option>150</option></select> mΩ</label>
+      <p id="buyResult" class="hint"></p>
+      <p class="hint">假设稳压 5.00 V、单轴往返 50 mΩ；4.8 V 为筛选线。满载仅验功率，不含额外线损和温升。</p>
       <p class="hint">云台试装：ESP32 背板、USB 端两柱与下托为示意，孔距待量。84E 沿用旧架检视干涉，加高支架待定。估算角度不是安全限位。</p>
       <div class="btns" id="livePower"></div>
       <p id="livePowerHint" class="hint"></p>
@@ -1101,7 +1109,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     });
     var rr = Math.hypot(x - CFG.r.x, y - CFG.r.y), bb = Math.atan2(x - CFG.r.x, y - CFG.r.y) / RAD;
     var sep = Math.abs(panFor(0, x, y).b - panFor(1, x, y).b);
-    $('mTri').textContent = '雷达：方位 ' + bb.toFixed(1) + '°，距离 ' + rr.toFixed(0) + ' cm' + (Math.abs(bb) > 135 ? '（在 270° 扫描范围外）' : '') + (rr > 400 ? '（超出 4 m 量程）' : (rr < 20 ? '（小于 20 cm，不报候选）' : '')) +
+    var scanHalf = 135 - W3D.RADAR_EDGE_DEG;
+    $('mTri').textContent = '雷达：方位 ' + bb.toFixed(1) + '°，距离 ' + rr.toFixed(0) + ' cm' + (Math.abs(bb) > scanHalf ? '（在 ±' + scanHalf + '° 扫描范围外）' : '') + (rr > 400 ? '（超出 4 m 量程）' : (rr < 20 ? '（小于 20 cm，不报候选）' : '')) +
       '；两块 ESP32 的视线夹角 ' + sep.toFixed(1) + '°' + (sep < 3 ? '，太小，三角定位误差会很大' : '');
   }
   function renderCfgCode() {
@@ -1360,6 +1369,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
     drawLab();
     var m = world.metrics, t = $('liveMetrics'); t.textContent = '';
     var peak = W3D.budget(world.params, m.peakA), start = W3D.budget(world.params, 7 * world.params.servoSurgeA);
+    renderPurchase();
     var budget = $('pdBudget');
     budget.className = world.flags.boardsOff || peak.over || start.over ? 'warn' : 'hint';
     budget.textContent = world.flags.boardsOff ? '开发板支路断开，控制冻结。' :
@@ -1429,7 +1439,21 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
       wrap.appendChild(row); wrap.appendChild(why); box.appendChild(wrap);
     });
   }
+  function renderPurchase() {
+    var p = world ? world.params : W3D.presetParams('typical');
+    var w = +$('buyW').value, r = +$('buyR').value, v = +$('buyV').value;
+    var a = W3D.budget(p, 7 * p.servoSurgeA, w, r, v);
+    var full = W3D.budget({ boardA: 3, servoSurgeA: p.servoSurgeA }, 10, w, r, v);
+    var out = $('buyResult');
+    out.className = a.over || a.endV < 4.8 || full.over ? 'warn' : 'hint';
+    out.textContent = a.off ? '非 20 V 档：保护应断开两路，输出 0 V（理想关断假设）。' :
+      '七轴启动需 ' + a.reserveW.toFixed(1) + ' W（含余量），' + (a.over ? '容量不足；' : '容量足够；') +
+      '末端 ' + a.endV.toFixed(3) + (a.endV < 4.8 ? ' V，欠压。' : ' V，达到筛选线。') +
+      ' 10+3 A 压力测试需 ' + full.reserveW.toFixed(2) + ' W，' + (full.over ? '超出规格。' : '仅理论满足，须核降额。');
+  }
+  ['buyW', 'buyR', 'buyV'].forEach(function (id) { $(id).onchange = renderPurchase; });
   function renderLivePower() {
+    renderPurchase();
     var box = $('livePower'); box.textContent = '';
     // 面包板供电只在 power_report.js 里做对比，界面只显示方案
     ['drv'].forEach(function (k) {

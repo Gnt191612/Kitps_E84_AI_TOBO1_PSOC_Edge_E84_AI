@@ -454,6 +454,11 @@ async function power() {
   const typical = presetParams('typical');
   check(budget(typical, 5.6).reserveW.toFixed(1) === '54.3', '七轴同时启动输入预算');
   check(budget({...typical, boardA: 3}, 8).over, '两路同时满载超出输入预算');
+  const buy = (r, v) => budget(typical, 5.6, 100, r, v);
+  check(Math.abs(buy(20, 20).endV - 4.848) < 1e-6 && buy(50, 20).endV < 4.8, '七轴启动分开计算公共和单轴压降');
+  check([0,5,9,12,15].every(v => buy(20,v).off && buy(20,v).endV === 0) && !buy(20,20).off, '采购试算只允许有效 20 V 档');
+  check(!budget({...typical, boardA:3},10,100).over && budget({...typical, boardA:3},10,60).over, '双路满载容量对照');
+  check(budget({...typical, boardA:3.1},0,100).branchOver && budget(typical,10.1,100).branchOver, '两路独立过载');
   section('串口分段巡检');
   const probe = await inspectLinks(mod, NETS, 3000);
   check(probe.rows.length === 8 && probe.csv.split('\r\n').length === 9, '八段任务线路逐行导出');

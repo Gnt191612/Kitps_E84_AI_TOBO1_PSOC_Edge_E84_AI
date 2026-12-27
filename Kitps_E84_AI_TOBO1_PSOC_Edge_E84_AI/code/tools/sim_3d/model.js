@@ -624,11 +624,11 @@ window.Sim3DModel = (function () {
     // 按照片放在雷达旁边，USB 插头朝外
     var pca = pcaBoard(scene, reg, renderer); pca.position.set(11, -11, 0.3); R.parts.PCA = pca;
     var hub = usbSource(scene, reg, renderer, 'HUB', '电脑（看日志）', ['TTL'], '只给 USB-TTL 用，看日志和发命令'); hub.position.set(-7, -19.5, 0); R.parts.HUB = hub;
-    R.parts.PD = supply(scene, reg, renderer, 'PD', '候选电源，未验证', [], '20 V × 3 A', '单口 PD、取电和保护合并示意，掉档应关断负载');
+    R.parts.PD = supply(scene, reg, renderer, 'PD', '羽博 LD100W 待核', [], '20 V · 3/5 A 对照', '单口 PD → 取电 → 保险、关断和开关 → 分线；5 A 待核');
     R.parts.PD.position.set(13, -27, -0.5);
     R.parts.USB4 = supply(scene, reg, renderer, 'USB4', '开发板 · 四口保护', [['A', 2.4], ['B', 0.8], ['H7', -0.8], ['E', -2.4]], '3 A', '开发板独立稳压，四口分配保护');
     R.parts.USB4.position.set(-6, -29, -0.5);
-    R.parts.DIST = supply(scene, reg, renderer, 'DIST', '舵机 · 七路配电', [], '8 A', '舵机独立稳压，分支保险，不经 PCA9685 或面包板');
+    R.parts.DIST = supply(scene, reg, renderer, 'DIST', 'S4 + YwRobot 待核', [], '8 / 10 A 对照', '八路使用七路，独立稳压，分支保险，不经 PCA9685 或面包板');
     R.parts.DIST.position.set(27, -15, -0.5);
     R.parts.DIST.rotation.z = Math.PI;
 

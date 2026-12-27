@@ -5,6 +5,7 @@
 逐对检查 H7 引脚和对端，发现不一致时返回非零。
 """
 
+import ast
 import os
 import re
 import sys
@@ -32,7 +33,11 @@ EXPECT = {
     "PB9": ("PCA.SDA", "PB9 (I2C1_SDA)"),
 }
 
-pairs = re.findall(r"add\('\w+', '[^']*', '([\w.]+)', '([\w.]+)'", nets)
+pairs = re.findall(r"add\('\w+', '[^']*', '([\w.+-]+)', '([\w.+-]+)'", nets)
+expected_pd = [('PD.' + src + sign, dst + '.IN' + sign)
+               for src, dst in [('B', 'USB4'), ('S', 'DIST')] for sign in '+-']
+if sorted(p for p in pairs if any(pin.startswith(('PD.', 'USB4.IN', 'DIST.IN')) for pin in p)) != sorted(expected_pd):
+    raise SystemExit('PD 双路输入缺线、重复、跨接或极性错误')
 servo = re.findall(r"\['(S\w+)', '[^']*', '(H7\.\w+)', '", nets)
 links = {frozenset(p) for p in pairs} | {frozenset((s + ".S", h)) for s, h in servo}
 
@@ -52,6 +57,19 @@ order = re.findall(r"\['(S\w+)', '[^']*', (\d)\]", nets)
 want = [("SR", "0"), ("SAP", "1"), ("SAT", "2"), ("SBP", "3"), ("SBT", "4"), ("SEP", "5"), ("SET", "6")]
 if order != want:
     errors.append("nets.js 的舵机通道顺序和 servo_out.h 不一致：%s" % order)
+# 三维图仍使用旧 PD 网络；双 UBEC 分组只在电流报告中生效。
+report = open(os.path.join(here, "sim_wasm", "power_report.js"), encoding="utf-8").read()
+group_def = re.search(r"const groups\s*=\s*(\[.*?\]);", report, re.S)
+groups = ast.literal_eval(group_def[1]) if group_def else []
+channels = dict(want)
+if sorted(key for group in groups for key in group) != sorted(channels) or len(groups) != 2:
+    errors.append("电流报告应将七轴各分配一次到两个 UBEC 组")
+else:
+    for name, group in zip("AB", groups):
+        pins = "CH" + "/".join(sorted(channels[key] for key in group))
+        rows = [line for line in wiring.splitlines() if line.startswith(("| " + name + " | UBEC-", "| UBEC-" + name + " |"))]
+        if len(rows) != 2 or any("UBEC-" + name not in row or re.findall(r"CH[0-9/]+", row) != [pins] for row in rows):
+            errors.append("装配表、速查表和电流报告分组不一致：UBEC-%s 应为 %s" % (name, pins))
 for key, why in (("P9_3", "J5 接收"), ("P9_2", "J5 发送"), ("VDD_1V8", "J5 第 1 针"),
                  ("驱动板 V+", "舵机电源输入"), ("PCA9685", "舵机驱动板"), ("TXS0102", "电平转换模块")):
     if key not in wiring:
@@ -60,4 +78,4 @@ for key, why in (("P9_3", "J5 接收"), ("P9_2", "J5 发送"), ("VDD_1V8", "J5 �
 if errors:
     print("\n".join(errors))
     sys.exit(1)
-print("sim_3d/nets.js 与 WIRING.md 一致：%d 项连接" % len(EXPECT))
+print("检查通过：%d 项 H7 连接、4 条旧 PD 输入线、7 轴通道及双 UBEC 报告分组" % len(EXPECT))

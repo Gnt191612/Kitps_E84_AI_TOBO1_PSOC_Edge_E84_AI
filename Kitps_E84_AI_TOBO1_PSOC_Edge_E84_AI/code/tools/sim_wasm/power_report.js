@@ -6,6 +6,38 @@ const path = require('path');
 const fw = require(path.join(__dirname, '..', 'sim_3d', 'firmware_wasm.js'));
 const { budget, presetParams, runTrials, SCENES, POWER_PATHS } = require(path.join(__dirname, '..', 'sim_3d', 'world.js'));
 
+async function checkGroups(module, scenes, n) {
+  const { World } = require('../sim_3d/world.js');
+  const groups = [['SAP', 'SAT', 'SBP', 'SBT'], ['SR', 'SEP', 'SET']];
+  const rows = [];
+  for (const scene of scenes) {
+    const peaks = [0, 0];
+    let peakTotal = 0;
+    for (let seed = 1; seed <= n; seed++) {
+      const w = new World({ module, params: presetParams('typical'), seed, keepLog: false, powerPath: 'drv' });
+      await w.loadScene(scene);
+      const duration = SCENES[scene].dur || 60000;
+      for (let tick = 0; tick < (w.metrics.bgAt === null ? 120000 : w.metrics.bgAt + duration); tick++) {
+        w.step();
+        const currents = groups.map(keys => keys.reduce((a, k) => a + (w.power.each[k] ?? 0), 0));
+        const total = currents[0] + currents[1];
+        if (!Number.isFinite(total) || Math.abs(total - w.power.a) > 1e-6) throw Error('七轴分组不守恒');
+        peakTotal = Math.max(peakTotal, total);
+        currents.forEach((v, i) => { peaks[i] = Math.max(peaks[i], v); });
+      }
+      if (w.metrics.bgAt === null) throw Error('背景学习超时');
+    }
+    rows.push({ 场景: scene, A组峰值: peaks[0].toFixed(3), B组峰值: peaks[1].toFixed(3), 同时总峰值: peakTotal.toFixed(3) });
+  }
+  console.log('双 UBEC：按原路径动作逐毫秒分组统计（A），不模拟两个调压环路');
+  console.table(rows);
+  for (const surge of [0.8, 1, 1.3]) {
+    const loads = groups.map(g => g.length * surge);
+    console.log('每轴启动 A', surge, '各组 A', loads.map(a => +a.toFixed(2)), '留30%余量后各组满足5A', loads.map(a => a * 1.3 <= 5),
+      '19V输入预算 A', (5 * (loads[0] + loads[1]) * 1.3 / 0.85 / 19).toFixed(2));
+  }
+}
+
 async function main() {
   const mod = await WebAssembly.compile(Buffer.from(fw.base64, 'base64'));
   const scenes = ['intrude', 'twoPeople', 'orbit'];
@@ -21,6 +53,13 @@ async function main() {
     need.push({ 场景: SCENES[scene].label, 平均A: +(r.sumA / r.powerMs).toFixed(2), 峰值A: +r.peakA.toFixed(2), 含余量输入W: +budget(p, r.peakA).reserveW.toFixed(1), '面包板超过1A的时间': (r.overA1 / r.powerMs * 100).toFixed(1) + '%' });
   }
   console.table(need);
+  const p = presetParams('typical');
+  console.table([60,100].flatMap(w => [20,50,150].map(r => {
+    const start = budget(p,7*p.servoSurgeA,w,r,20);
+    const full = budget({...p,boardA:3},10,w,r,20);
+    return {输入W:w,公共毫欧:r,七轴端压V:start.endV.toFixed(3),启动达标:!start.over && start.endV>=4.8,
+      双路13A含余量W:full.reserveW.toFixed(2),双路容量足够:!full.over,掉至5V应关断:budget(p,5.6,w,r,5).off};
+  })));
 
   console.log('[不同供电方式下的后果（' + n + ' 次平均）]');
   for (const scene of scenes) {
@@ -47,5 +86,6 @@ async function main() {
     console.log(SCENES[scene].label);
     console.table(rows);
   }
+  await checkGroups(mod, scenes, n);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

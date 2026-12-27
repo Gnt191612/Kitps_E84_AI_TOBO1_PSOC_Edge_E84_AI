@@ -39,7 +39,7 @@
     powerLimitA: { v: 8, min: 0.5, max: 10, step: 0.1, unit: 'A', label: '舵机支路限流', why: '外置配电设计目标，非整机实测' },
     boardA: { v: 1.5, min: 0, max: 4, step: 0.1, unit: 'A', label: '四板合计负载', why: '开发板支路按 5 V / 3 A 设计，含外设，待实测' },
     servoMoveA: { v: 0.25, min: 0.05, max: 0.8, step: 0.01, unit: 'A', label: '舵机转动电流', why: '9g 舵机轻载经验值；SER0046、FS90MG 未实测' },
-    servoSurgeA: { v: 0.8, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: '飞特 FS90MG 标称堵转 800 mA，DFRobot 270° 舵机没查到，按相同估计，未实测' },
+    servoSurgeA: { v: 0.8, min: 0.2, max: 1.5, step: 0.05, unit: 'A', label: '舵机启动电流', why: '七轴统一假设值，非实测。堵转电流不等于启动波形。' },
     servoHoldA: { v: 0.03, min: 0, max: 0.3, step: 0.01, unit: 'A', label: '舵机保持电流', why: '静止保持位置时，云台有偏心负载会更大，未实测' },
     uartDelay: { v: 3, min: 0, max: 40, step: 1, unit: 'ms', label: '串口延时', why: '按帧长和波特率估算' },
     uartDrop: { v: 0, min: 0, max: 0.3, step: 0.01, unit: '', label: '串口丢帧率', why: '接线正常时估计很低' }
@@ -56,9 +56,17 @@
   };
   // 外观：靠墙设备占的深度（cm）和门的位置。场景路线不能穿过它们，test_live_sim.js 会检查
   // 仅做容量预算，不把预留量当成负载或真实保护动作。
-  function budget(p, servoA) {
+  function budget(p, servoA, watts, commonMilliOhm, pdV) {
+    var supplyW = watts === undefined ? 60 : watts;
+    var limit = watts === undefined ? Math.min(p.powerLimitA, 8) : (watts === 100 ? 10 : 8);
     var inputW = 5 * (p.boardA + servoA) / 0.85;
-    return { inputW: inputW, reserveW: inputW * 1.3, over: p.boardA > 3 || servoA > Math.min(p.powerLimitA, 8) || inputW * 1.3 > 60 };
+    var off = pdV !== undefined && pdV !== 20;
+    var branchOver = p.boardA > 3 || servoA > limit;
+    // 采购试算假设最重单轴支线往返 50 mΩ；不将总电流套到单轴线上。
+    var line = commonMilliOhm === undefined ? POWER_PATHS.drv.ohm : commonMilliOhm / 1000;
+    var endV = off ? 0 : Math.max(0, 5 - servoA * line - Math.min(servoA, p.servoSurgeA) * 0.05);
+    return { inputW: inputW, reserveW: inputW * 1.3, off: off, endV: endV, branchOver: branchOver,
+      over: off || branchOver || inputW * 1.3 > supplyW };
   }
   var ENV_CLEAR = { n: 45, s: 3, e: 34, eMaxY: 20, w: 12 };
   var ENV_DOORS = [{ side: 'w', y0: 165, y1: 295 }, { side: 'e', y0: 240, y1: 320 }];
