@@ -13,6 +13,14 @@
 
 工具链：Arm GNU 13.2.1、ESP-IDF 5.3.2、ModusToolbox 3.8。ESP32 修正 UART 组件依赖，未改变通信协议、模型及 A/B 角色；未切换可选 Rust 工程或升级第三方 SDK。
 
+## 2026-12-28 源码交接复核
+
+基于 `db2b7b2` 和本轮 ESP32 默认配置修正，使用 Windows 独立检出目录与已安装的 SDK，不复用原工程 build 目录。以下是复现条件，不是新发布包，也不代表空白电脑已验证联网安装或四板已烧录。
+
+- H7：Arm GNU 14.2.1、CMake 3.20.5、Ninja。默认版和错峰版分目录构建，分别核对缓存中 `SERVO_A_GUARD` 为 OFF 和 ON。若编译器探测报临时文件无权限，先检查工具链及临时目录，勿将配置失败归因于业务代码。
+- 两块 ESP32：ESP-IDF 5.3.2，共用 C 固件。相机子模块从本机 Git 库检出锁定版本 `202df95`。首次 `set-target esp32s3` 会重建配置，核对 WebSocket 支持、大应用分区及体积优化与仓库配置一致。编译支持 WebSocket 不代表启用局域网操控端。
+- 84E：ModusToolbox 3.8，短路径映射 Workspace。19 个共享库从本机官方依赖仓库按发布标签重新检出，再执行 `make getlibs` 与 `make build`。若工具报告 `missing config value GIT_CONFIG_VALUE_0`，在未注入临时 Git 参数的独立 modus-shell 中重试。核对三个子工程的 HEX 和合并镜像，烧录前另按[根目录说明](../../README.md#kit_pse84_ai)取得官方 Flash Loader。
+
 ## H7 实验边界
 
 在 STM32H7 目录使用独立构建目录：`cmake -S . -B build-guard -G Ninja -DSERVO_A_GUARD=ON`，随后 `cmake --build build-guard`。默认版使用另一目录并设为 OFF。工具链路径按仓库 README 设置。
