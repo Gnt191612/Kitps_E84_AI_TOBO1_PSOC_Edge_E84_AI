@@ -24,6 +24,8 @@ jobs:
         uses: esp-rs/xtensa-toolchain@v1.5
         with:
           default: true
+          # 1.100.0.0 链接 .rwtext 时出现 l32r 重定位错误。
+          version: '1.97.0.0'
           buildtargets: esp32s3
           ldproxy: false
       - uses: Swatinem/rust-cache@v2

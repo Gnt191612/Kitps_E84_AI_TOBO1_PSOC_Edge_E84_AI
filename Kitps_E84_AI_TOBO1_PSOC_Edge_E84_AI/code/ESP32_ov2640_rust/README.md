@@ -15,7 +15,8 @@ vendored 的 `esp32s3-cam-async`（已适配 esp-hal 1.2，见
 ## 快速开始
 
 环境：Espressif Xtensa Rust 工具链（`rust-toolchain.toml` 使用 `esp` channel）、
-`probe-rs`。每次新终端先加载工具链环境：
+`probe-rs`。首次安装时用 `espup install --targets esp32s3 --toolchain-version 1.97.0.0`
+与 GitHub Actions 保持一致。每次新终端先加载工具链环境：
 
 ```bash
 source ~/export-esp.sh
