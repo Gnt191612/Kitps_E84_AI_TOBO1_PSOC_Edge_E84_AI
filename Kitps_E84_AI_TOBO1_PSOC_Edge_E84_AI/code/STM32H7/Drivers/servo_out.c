@@ -30,14 +30,18 @@ static uint8_t s_guard = SERVO_A_GUARD;
 static uint8_t s_started_a;
 static uint32_t s_last_a, s_queued[SERVO_OUT_COUNT];
 static uint32_t s_written[SERVO_OUT_COUNT];
+static uint8_t s_batch;
+static uint8_t s_micro;
 #define GROUP_A_MASK 0x1EU
 #define IDLE_MS 50U
 #define RESUME_MS (POLL_MS / 2U)
+#define MICRO_MS (POLL_MS / 4U)
 
 /* 仅限制寄存器写入时间，不能据此推断实际电机启动时刻。 */
 static uint8_t CanWrite(uint8_t ch, uint32_t now)
 {
     uint32_t gap = s_sent[ch] != 0xFFFFU && now - s_written[ch] < IDLE_MS ? RESUME_MS : POLL_MS;
+    if (s_micro && s_sent[ch] != 0xFFFFU) gap = MICRO_MS;
     return !s_started_a || now - s_last_a >= gap;
 }
 
@@ -61,12 +65,17 @@ static void Flush(uint8_t ch)
     uint16_t c = Pca9685_UsToCount(s_want_us[ch]);
     if (!s_ready) { s_dirty |= (uint8_t)(1U << ch); return; }
     if (Pca9685_SetChannel(ch, (uint16_t)(ch * PCA9685_STAGGER), c) == 0) {
-        s_sent[ch] = c;
         if (Guarded(ch)) {
+            int delta = (int)c - (int)s_sent[ch];
+            /* 约 1.32 度：水平 270 度轴取 2 个计数，俯仰 180 度轴取 3 个。
+             * 按模型 400 度/秒，给 5 ms 间隔留出脉宽取整和调度余量。 */
+            int limit = (ch == SERVO_OUT_CAM0_PAN || ch == SERVO_OUT_CAM1_PAN) ? 2 : 3;
+            s_micro = delta >= -limit && delta <= limit;
             s_last_a = HAL_GetTick();
             s_written[ch] = s_last_a;
             s_started_a = 1U;
         }
+        s_sent[ch] = c;
         s_dirty &= (uint8_t)~(1U << ch);
     } else {
         s_dirty |= (uint8_t)(1U << ch);
@@ -108,7 +117,7 @@ void ServoOut_SetPulseUs(ServoOutCh_t ch, uint32_t us)
             return;
         }
         uint32_t now = HAL_GetTick();
-        if (s_ready && !(s_dirty & GROUP_A_MASK) && CanWrite(ch, now)) {
+        if (s_ready && !s_batch && !(s_dirty & GROUP_A_MASK) && CanWrite(ch, now)) {
             s_queued[ch] = now;
             Flush((uint8_t)ch);
             return;
@@ -121,12 +130,29 @@ void ServoOut_SetPulseUs(ServoOutCh_t ch, uint32_t us)
     Flush((uint8_t)ch);
 }
 
+void ServoOut_BeginTracking(void)
+{
+    s_batch = s_guard && !(s_dirty & GROUP_A_MASK);
+}
+
+void ServoOut_EndTracking(ServoOutCh_t priority)
+{
+    if (!s_batch) return;
+    s_batch = 0;
+    if (!s_ready) return;
+    if (!ServoOut_Pending(priority)) {
+        for (priority = SERVO_OUT_CAM0_PAN; priority <= SERVO_OUT_CAM1_TILT; priority++)
+            if (ServoOut_Pending(priority)) break;
+    }
+    if (ServoOut_Pending(priority) && CanWrite(priority, HAL_GetTick())) Flush(priority);
+}
+
 void ServoOut_Poll(void)
 {
     if (!s_init) return;
     uint32_t now = HAL_GetTick();
     if ((now - s_last_poll) < POLL_MS) {
-        if (!s_guard || !s_ready || !(s_dirty & GROUP_A_MASK) || now - s_last_a < RESUME_MS) return;
+        if (!s_guard || !s_ready || !(s_dirty & GROUP_A_MASK) || now - s_last_a < MICRO_MS) return;
     } else s_last_poll = now;
 
     if (s_ready && (now - s_last_check) >= CHECK_MS) {
@@ -182,6 +208,8 @@ void ServoOut_SetPulseUs(ServoOutCh_t ch, uint32_t us)
 }
 
 void ServoOut_Poll(void) {}
+void ServoOut_BeginTracking(void) {}
+void ServoOut_EndTracking(ServoOutCh_t priority) { (void)priority; }
 void ServoOut_SetGuard(uint8_t enabled) { (void)enabled; }
 uint8_t ServoOut_Pending(ServoOutCh_t ch) { (void)ch; return 0U; }
 #endif

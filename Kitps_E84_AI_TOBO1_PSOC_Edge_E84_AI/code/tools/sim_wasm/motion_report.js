@@ -17,9 +17,10 @@ function regress(m, b) {
 }
 
 async function main() {
-  const stress = process.argv.includes('--stress');
-  const h7 = process.argv.includes('--h7');
-  const seed = stress ? 11 : 1;
+  const extended = process.argv.includes('--h7-extended');
+  const stress = extended || process.argv.includes('--stress');
+  const h7 = extended || process.argv.includes('--h7');
+  const seed = extended ? 21 : stress ? 11 : 1;
   const scenarios = stress ? ['orbit','intrude','twoPeople'].map(scene => [scene,25,1]) : cases;
   for (const [scene,lineA,servoSurgeA] of scenarios) {
     let base;
@@ -28,7 +29,7 @@ async function main() {
     for (const [motionMode, name, rampMs] of profiles) {
       if (h7 ? ![0,5].includes(motionMode) : motionMode === 5 || (stress && ![0,1,4].includes(motionMode))) continue;
       const params = {...presetParams('typical'),lineA,servoSurgeA,motionMode,rampMs};
-      const {trials} = await runTrials({module:firmware, params, n:10, seed, scene});
+      const {trials} = await runTrials({module:firmware, params, n:extended ? 20 : 10, seed, scene});
       if (!motionMode) base = trials;
       let worse = 0;
       trials.forEach((m,i) => {
@@ -42,7 +43,8 @@ async function main() {
       console.log(scene,lineA,servoSurgeA,name,'最低端压',Math.min(...trials.map(m=>m.rails[0].min)).toFixed(4),'退化轮数',worse);
     }
   }
-  const file = (h7 ? 'h7_' : '') + (stress ? 'motion_stress.csv' : 'motion_trials.csv');
+  const file = extended ? 'h7_motion_extended.csv' :
+    (h7 ? 'h7_' : '') + (stress ? 'motion_stress.csv' : 'motion_trials.csv');
   if (process.argv.includes('--csv')) require('fs').writeFileSync(require('path').join(__dirname,file), '\uFEFF'+rows.join('\n')+'\n');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

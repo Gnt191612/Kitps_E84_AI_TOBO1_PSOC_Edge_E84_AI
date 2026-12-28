@@ -6,9 +6,9 @@
 
 | 你现在有什么 | 下载或打开 | 第一次要做的事 |
 |---|---|---|
-| 只有电脑 | [离线仿真包](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27/Sim3D-Portable.zip) | 全部解压，用 Edge 或 Chrome 打开 sim_3d.html，不需要开发板、训练数据或编译器 |
+| 只有电脑 | [离线仿真包](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27-r2/Sim3D-Portable.zip) | 全部解压，用 Edge 或 Chrome 打开 sim_3d.html，不需要开发板、训练数据或编译器 |
 | 要改代码 | 按下方命令克隆 | 先跑接线和回归测试，再改一处，比较同一场景 |
-| 有样机 | [四板固件包](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27/Firmware-20261227.zip) 和 [接线表](WIRING.md) | 先核对板型、供电、跳线和镜像；不要直接七轴带载启动 |
+| 有样机 | [四板固件包](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27-r2/Firmware-20261227-r2.zip) 和 [接线表](WIRING.md) | 先核对板型、供电、跳线和镜像；不要直接七轴带载启动 |
 
 ## 第一轮仿真
 
@@ -28,7 +28,7 @@ git submodule status
 cd Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI\code
 ```
 
-相机驱动应显示 `202df95` 开头的版本。已有仓库若前面是减号，先在仓库根目录执行 `git submodule update --init --recursive`。要复现本次发布，可在克隆命令中加 `--branch team-2026.12.27`。后续命令均从本文件所在的 code 目录执行。
+相机驱动应显示 `202df95` 开头的版本。已有仓库若前面是减号，先在仓库根目录执行 `git submodule update --init --recursive`。要复现本次发布，可在克隆命令中加 `--branch team-2026.12.27-r2`。后续命令均从本文件所在的 code 目录执行。
 
 ## 无硬件验收
 
@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1
 node tools/sim_wasm/test_live_sim.js
 ```
 
-本版预期：接线校验通过，两个固件一致性检查退出码为 0，C 测试末行 `ALL TESTS PASSED`，三维测试通过 502 项。Linux/macOS 将 PowerShell 测试行换成 `sh tests/run_tests.sh`。缺少 Python 命令时按本机环境使用 python3。
+本版预期：接线校验通过，两个固件一致性检查退出码为 0，C 测试末行 `ALL TESTS PASSED`，三维测试通过 510 项。Linux/macOS 将 PowerShell 测试行换成 `sh tests/run_tests.sh`。缺少 Python 命令时按本机环境使用 python3。
 
 改 H7 后若内嵌固件不一致，按 [仿真构建说明](tools/sim_wasm/README.md) 配置 wasi-sdk，依次运行 `python -B tools/sim_wasm/build_firmware.py` 和 `python -B tools/sim_wasm/build_lab.py`，不要手改生成的 JS。只查看结果用 [主实验](tools/sim_wasm/h7_motion_trials.csv) 和 [压力测试](tools/sim_wasm/h7_motion_stress.csv)；按 [复现命令](FIRMWARE.md#复现) 重新生成时会覆盖这两份 CSV。
 
@@ -62,4 +62,4 @@ node tools/sim_wasm/test_live_sim.js
 
 先按 [演示手册第一节](DEMO.md) 分板检查，再核对 [云台试装记录](../../云台试装核对.md) 和 [接线表](WIRING.md)。记录相机画面是否正常、识别结果、实际轴方向、端压和复位日志。软件 STOP 不是断电。未完成供电和机械端点验收时不要做整机带载测试。
 
-优先复现两个未解决的情况：主实验单人种子 3、压力绕行种子 17。将改动放在自己的分支，PR 写清基准提交、场景、种子、参数、预期和实际结果，区分模拟与实测。**禁止上传训练照片，包括截图、压缩包及转换后的像素数据。** 只分享脱敏日志和数值指标。提交前用 `git diff --cached --name-only` 检查文件清单。
+主实验单人种子 3、压力绕行种子 17 已纳入回归。请用 R2 版仿真和固件；另有扩展种子 23、34 用于检查微调间隔和端压。将改动放在自己的分支，PR 写清基准提交、场景、种子、参数、预期和实际结果，区分模拟与实测。**禁止上传训练照片，包括截图、压缩包及转换后的像素数据。** 只分享脱敏日志和数值指标。提交前用 `git diff --cached --name-only` 检查文件清单。

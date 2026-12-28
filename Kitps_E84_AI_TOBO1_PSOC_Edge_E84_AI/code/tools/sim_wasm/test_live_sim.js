@@ -505,6 +505,20 @@ async function scheduling() {
   fw.advance(45);
   check(!fw.power.motion.queue && fw.power.motion.delayed === 3 && fw.power.motion.maxWait === 59, '固件排队统计不叠加模型错峰');
   check(keys.every(k=>fw.servos[k].err===ref.servos[k].err), '改变写入顺序不改变安装误差');
+  for (const [scene,seed,lineA,servoSurgeA] of [
+    ['intrude',3,20,0.8], ['orbit',17,25,1], ['intrude',23,25,1], ['orbit',34,25,1]
+  ]) {
+    const trial = async motionMode => (await runTrials({module:mod,scene,seed,n:1,
+      params:{...presetParams('typical'),motionMode,lineA,servoSurgeA}})).trials[0];
+    const base = await trial(0), candidate = await trial(5);
+    const label = scene + ' 种子 ' + seed;
+    check(candidate.rails[0].min >= 4.85 && !candidate.rails[0].trip && !candidate.busTrip,
+      label + ' A 组供电裕量');
+    check(candidate.lockAt !== null && candidate.lockMs <= base.lockMs && candidate.maxGap <= base.maxGap &&
+      candidate.lost <= base.lost && candidate.trackedMs >= base.trackedMs &&
+      candidate.personTrackedMs >= base.personTrackedMs && candidate.handover >= base.handover &&
+      candidate.hoStart - candidate.handover <= base.hoStart - base.handover, label + ' 交接跟踪不退化');
+  }
 }
 
 async function power() {

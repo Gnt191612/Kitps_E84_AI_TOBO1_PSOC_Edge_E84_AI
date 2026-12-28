@@ -2,7 +2,7 @@
 
 **第一次参与？** 先读 [队员上手指南](Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/code/START_HERE.md)，再按分工选择仿真、固件或源码。比赛、大创和攀登杯共用这套样机；仿真用于团队异地调试，不能代替实测。
 
-**2026-12-27 联调包：** [四板固件及校验清单](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27/Firmware-20261227.zip) · [版本说明及配套仿真](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/tag/team-2026.12.27)。H7 默认版和错峰试验版二选一；试验版有 2/90 轮跟踪退化，尚未完成整机上板验收。
+**2026-12-27 R2 联调包：** [四板固件及校验清单](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/download/team-2026.12.27-r2/Firmware-20261227-r2.zip) · [版本说明及配套仿真](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/tag/team-2026.12.27-r2)。H7 默认版和错峰试验版二选一；已修复两轮接力退化，150 组仿真配对未见跟踪指标退化，仍需实机验收。
 
 **下载 3D 仿真软件：** [免安装版 zip（推荐）](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/latest/download/Sim3D-Portable.zip) · [Windows 安装版](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases/latest/download/Sim3D-Windows.exe) · [全部版本](https://github.com/Gnt191612/Kitps_E84_AI_TOBO1_PSOC_Edge_E84_AI/releases)
 

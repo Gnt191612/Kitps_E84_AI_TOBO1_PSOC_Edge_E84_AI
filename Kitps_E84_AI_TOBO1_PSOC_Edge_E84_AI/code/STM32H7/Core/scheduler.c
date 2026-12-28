@@ -1090,6 +1090,8 @@ static void OnPrimaryResult(uint8_t esp_id, TrackedTarget_t *t,
                      tr->discover_tick ? (int32_t)(now - tr->discover_tick) : -1, 0);
     }
 
+    uint8_t was_handing_over = g_handover.active;
+    ServoOut_BeginTracking();
     Gimbal_ApplyTrackingControl((GimbalId_t)esp_id, pan_ctrl, tilt_ctrl);
     /* H7 统一控制云台：目标方位 = 主板云台指向 + 图像水平偏差 */
     float bearing = DataFusion_ESP32Bearing(GimbalBearing((GimbalId_t)esp_id), x);
@@ -1119,6 +1121,10 @@ static void OnPrimaryResult(uint8_t esp_id, TrackedTarget_t *t,
          pan_angle >= GIMBAL_PAN_HANDOVER_HIGH)) {
         StartHandover(esp_id, t);
     }
+    ServoOutCh_t priority = SERVO_OUT_COUNT;
+    if (!was_handing_over && g_handover.active)
+        priority = g_handover.to_esp ? SERVO_OUT_CAM1_PAN : SERVO_OUT_CAM0_PAN;
+    ServoOut_EndTracking(priority);
 }
 
 /* 辅助板观测：与主板最近观测组成两条方位射线做三角定位 */

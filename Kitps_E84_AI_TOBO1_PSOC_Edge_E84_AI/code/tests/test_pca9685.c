@@ -109,5 +109,22 @@ int main(void)
     poll_ms(100);
     CHECK_NEAR(s_us[4], 1700, 6, "驱动重新初始化后按队列补发");
 
+    poll_ms(60);
+    ServoOut_BeginTracking();
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_PAN, 1600);
+    ServoOut_SetPulseUs(SERVO_OUT_CAM1_PAN, 1555);
+    ServoOut_EndTracking(SERVO_OUT_CAM1_PAN);
+    CHECK(!ServoOut_Pending(SERVO_OUT_CAM1_PAN) && ServoOut_Pending(SERVO_OUT_CAM0_PAN),
+          "同轮接力优先写接手板水平轴");
+    poll_ms(4);
+    CHECK(ServoOut_Pending(SERVO_OUT_CAM0_PAN), "微调后仍须错峰");
+    poll_ms(1);
+    CHECK_NEAR(s_us[1], 1600, 6, "微调后四分之一帧放行");
+    ServoOut_SetPulseUs(SERVO_OUT_CAM0_TILT, 1800);
+    poll_ms(19);
+    CHECK(ServoOut_Pending(SERVO_OUT_CAM0_TILT), "大幅转动后冷启动仍等待整帧");
+    poll_ms(1);
+    CHECK_NEAR(s_us[2], 1800, 6, "冷启动按时执行");
+
     TEST_REPORT("pca9685");
 }
